@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.14
+
+**English**
+- New: link to the printer's own web interface (Fluidd, Mainsail, Bambuddy …) as an icon on the printer card – filled in automatically for Klipper printers
+- New (AFC): send a spool from the inventory to an AFC lane (material, colour, remaining weight)
+- Fix (AFC): after switching the printer off, the fill level no longer jumps back to the value before the print
+- New (experimental): Elegoo Centauri Carbon 2 with stock firmware – directly in LAN-only mode or through the Elegoo integration in Home Assistant: status, temperatures, camera, CANVAS, pause, resume, stop and light
+
+**Deutsch**
+- Neu: Link zur Weboberfläche des Druckers (Fluidd, Mainsail, Bambuddy …) als Symbol auf der Druckerkarte – bei Klipper-Druckern automatisch
+- Neu (AFC): eine Spule aus dem Bestand an ein AFC-Fach senden (Material, Farbe, Restgewicht)
+- Behoben (AFC): nach dem Ausschalten springt der Füllstand nicht mehr auf den Wert vor dem Druck zurück
+- Neu (experimentell): Elegoo Centauri Carbon 2 mit normaler Firmware – direkt im LAN-Modus oder über die Elegoo-Integration in Home Assistant: Status, Temperaturen, Kamera, CANVAS, Pause, Weiter, Stopp und Licht
+
 ## 0.3.13
 
 **English**

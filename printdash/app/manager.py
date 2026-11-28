@@ -3,6 +3,7 @@ import asyncio
 import logging
 import re
 import time
+from urllib.parse import urlsplit
 
 from . import config as config_store
 from . import costs, filament, ha, history, i18n, maintenance, notify, rooms, spoolman, system, timelapse
@@ -178,6 +179,7 @@ class Manager:
             st["ams"] = self._ams_view(printer.id, st.get("ams") or [])
             st["ams_hum_max"] = self._pcfg(printer.id).get("ams_hum_max") or 30
             st["has_ams"] = self._pcfg(printer.id).get("has_ams")  # None = not set (older settings)
+            st["web_url"] = self._web_url(printer.id)
             st["maintenance"] = self.maint.get(printer.id, [])
             job = self._jobs.get(printer.id)
             st["timelapse"] = ({"active": self._timelapse_on(printer.id, job), "frames": self.timelapse.count(job),
@@ -199,6 +201,30 @@ class Manager:
             "system": system.snapshot() if (self.cfg.get("ui") or {}).get("show_system", True) else None,
             "rooms": rooms.view(self.cfg.get("rooms") or [], self.room_data),
         }
+
+    def _web_url(self, pid) -> str | None:
+        """Link to the printer's own web page (Fluidd, Mainsail, Bambuddy …).
+        Own entry wins, "-" = no link. Klipper without an entry: the Moonraker host on port 80."""
+        cfg = self._pcfg(pid)
+        own = str(cfg.get("web_url") or "").strip()
+        if own == "-":
+            return None
+        if own:
+            if "://" not in own:
+                own = "http://" + own
+            # only real web addresses (no javascript: and the like)
+            try:
+                u = urlsplit(own)
+                u.port  # raises on rubbish like "javascript:alert(1)"
+            except ValueError:
+                return None
+            return own if u.scheme in ("http", "https") and u.hostname else None
+        if cfg.get("type") == "moonraker":
+            u = urlsplit(str(cfg.get("url") or ""))
+            if u.scheme in ("http", "https") and u.hostname and u.hostname not in ("localhost", "127.0.0.1"):
+                host = f"[{u.hostname}]" if ":" in u.hostname else u.hostname
+                return f"{u.scheme}://{host}/"
+        return None
 
     def _ams_source(self, pid) -> str:
         """'ams' = values of the AMS itself, 'ha' = own sensor from Home Assistant."""
@@ -380,13 +406,13 @@ class Manager:
             return
         plug_off = (self.power.get(pid) or {}).get("on") is False
         online = bool(st.get("online")) and not plug_off
-        state = self._ams_state.setdefault(pid, {"online": False, "since": 0.0, "slots": {}})
+        state = self._ams_state.setdefault(pid, {"online": False, "since": 0.0, "slots": {}, "weights": {}})
         if not online:
             if state["online"] and state["slots"]:
-                moved = await asyncio.to_thread(filament.park_in_ams, pid, state["slots"])
+                moved = await asyncio.to_thread(filament.park_in_ams, pid, state["slots"], state.get("weights"))
                 if moved:
                     log.info("%s: switched off, %s spool(s) parked in the AMS location", printer.name, moved)
-            state.update(online=False, slots={})
+            state.update(online=False, slots={}, weights={})
             return
         if not state["online"]:
             state.update(online=True, since=time.time(), slots={})
@@ -411,6 +437,10 @@ class Manager:
                     if await asyncio.to_thread(filament.unpark, pid, old):
                         log.info("%s: spool taken out of slot %s, moved back", printer.name, slot)
         state["slots"] = current
+        # AFC: remaining weight of spools that were sent to AFC (taken over when switched off)
+        state["weights"] = {str(f["slot"]): f.get("weight_g") for f in ams
+                            if f.get("weight_g") is not None and f.get("item_id")
+                            and filament.afc_linked(data, pid, f["slot"]) == f.get("item_id")}
 
     async def set_power(self, pid, on: bool, force: bool = False):
         entity = self._power_entity(pid)

@@ -558,6 +558,42 @@ async def assign_filament(body: dict):
     return {"ok": True}
 
 
+@app.get("/api/ha/elegoo_devices")
+async def ha_elegoo_devices():
+    """Printers of the Elegoo integration in Home Assistant (for the printer settings)."""
+    try:
+        return {"devices": await ha.elegoo_devices()}
+    except ha.HAError as exc:
+        return {"devices": [], "error": str(exc)}
+
+
+@app.post("/api/filament/afc_send")
+async def afc_send(body: dict):
+    """Send the spool assigned to an AFC lane to AFC (material, colour, remaining weight)."""
+    pid, slot = body.get("printer_id"), str(body.get("slot"))
+    printer = _printer(pid)
+    entry = next((p for p in _loaded() if p["printer_id"] == pid), None)
+    fil = next((f for f in (entry or {}).get("filaments", []) if str(f.get("slot")) == slot), None)
+    if not fil or not fil.get("lane") or not hasattr(printer, "afc_set_lane"):
+        raise HTTPException(404, t("Keine AFC-Spur in diesem Slot"))
+    data = await asyncio.to_thread(filament.load)
+    chosen = ((data.get("assign") or {}).get(filament.slot_key(pid, slot)) or {}).get("item_id")
+    item = next((i for i in data["items"] if i["id"] == chosen), None)
+    if not item:
+        raise HTTPException(400, t("Zuerst die Spule von Hand zuordnen"))
+    weight = filament.item_weight_g(item)
+    try:
+        await printer.afc_set_lane(fil["lane"], item.get("material") or "", item.get("color"), weight)
+    except PrinterError as exc:
+        raise HTTPException(400, str(exc))
+    # what the lane will report from now on: keep the manual choice and link it with AFC
+    mat = (item.get("material") or "").split(" ")[0]
+    new_fil = {"slot": fil["slot"], "type": mat or fil.get("type"), "uid": None,
+               "color": (item.get("color") or fil.get("color") or "").lower() or None}
+    await asyncio.to_thread(filament.mark_afc_linked, pid, new_fil, item["id"])
+    return {"ok": True, "weight_g": round(weight)}
+
+
 def _sync_spoolman_later():
     if spoolman.settings(manager.cfg)["source"] == "sync":
         asyncio.create_task(asyncio.to_thread(spoolman.sync, manager.cfg))
@@ -689,7 +725,7 @@ async def get_config():
 @app.put("/api/config")
 async def put_config(body: dict, request: Request):
     for p in body.get("printers", []):
-        if p.get("type") not in ("bambu", "moonraker", "creality"):
+        if p.get("type") not in ("bambu", "moonraker", "creality", "elegoo"):
             raise HTTPException(400, t("Unbekannter Druckertyp"))
     new_cfg = config_store.unmask(body, manager.cfg)
     new_cfg.setdefault("ui", {})

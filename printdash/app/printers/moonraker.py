@@ -79,6 +79,7 @@ class MoonrakerPrinter(BasePrinter):
             headers["X-Api-Key"] = cfg["api_key"]
         self.http = httpx.AsyncClient(base_url=url or "http://invalid", headers=headers, timeout=10)
         self.objects: list = []
+        self._afc_last: list = []  # last AFC lanes while Klipper was ready
         self.extruders: list = []
         self.qidi_box = False
         self.detected_system = None
@@ -421,7 +422,12 @@ class MoonrakerPrinter(BasePrinter):
         if key == "qidi_box":
             return qidi.filaments((s.get("save_variables") or {}).get("variables") or {})
         if key == "afc":
-            return self._afc_filaments(s)
+            # While Klipper starts or shuts down, AFC reports its lanes before it has loaded its saved
+            # values (old weight, as before the print). Keep showing the last values from "ready".
+            if (s.get("webhooks") or {}).get("state") not in (None, "ready") and self._afc_last:
+                return self._afc_last
+            self._afc_last = self._afc_filaments(s)
+            return self._afc_last
         if key != "snapmaker":
             return []
         ptc = s.get("print_task_config") or {}
@@ -483,10 +489,36 @@ class MoonrakerPrinter(BasePrinter):
                 "vendor": "",
                 "active": bool(v.get("tool_loaded")) or (current is not None and current == v.get("name")),
                 "remain": round(weight / full * 100) if material and weight is not None and full else None,
+                "lane": str(v.get("name")),  # AFC lane name (for SET_MATERIAL / SET_COLOR / SET_WEIGHT)
+                "weight_g": round(weight, 1) if material and weight is not None else None,
             })
         return out
 
     # -- actions ---------------------------------------------------------
+    async def afc_set_lane(self, lane: str, material: str, color: str | None, weight_g: float | None):
+        """Send a spool from the inventory to an AFC lane (material, colour, remaining weight)."""
+        if not self.online:
+            raise PrinterError(t("Drucker ist nicht erreichbar"))
+        lanes = {f.get("lane") for f in self._afc_last}
+        if lane not in lanes:
+            raise PrinterError(t("AFC-Spur {lane} nicht gefunden", lane=lane))
+        mat = re.sub(r"[^A-Za-z0-9+_.-]", "", (material or "").split(" ")[0])[:16]
+        lines = []
+        if mat:
+            lines.append(f"SET_MATERIAL LANE={lane} MATERIAL={mat}")
+        hexc = (color or "").lstrip("#")
+        if re.fullmatch(r"[0-9a-fA-F]{6}", hexc):
+            lines.append(f"SET_COLOR LANE={lane} COLOR={hexc.upper()}")
+        if weight_g is not None and weight_g >= 0:
+            lines.append(f"SET_WEIGHT LANE={lane} WEIGHT={round(float(weight_g))}")
+        if not lines:
+            raise PrinterError(t("Nichts zu senden"))
+        try:
+            await self._gcode("\n".join(lines))
+        except httpx.HTTPError as exc:
+            raise PrinterError(str(exc)) from exc
+        return lines
+
     async def _gcode(self, script: str):
         await self._post("/printer/gcode/script", json={"script": script})
 

@@ -664,12 +664,21 @@ def move_item(item_id: str, to_loc: str, qty) -> dict:
 
 
 @_transaction
-def park_in_ams(printer_id: str, slot_items: dict) -> int:
+def park_in_ams(printer_id: str, slot_items: dict, weights: dict | None = None) -> int:
     """Printer was switched off: spools detected in its AMS move to its AMS location,
     the spool on the external holder to its own location (or the AMS location if there is none).
-    slot_items = {slot: item_id}. Returns the number of spools moved.
+    slot_items = {slot: item_id}. weights = {slot: grams} for spools linked with AFC: their
+    remaining weight is taken from AFC. Returns the number of spools moved.
     (Also with Spoolman as the only source: only here, Spoolman is not changed.)"""
     data = load()
+    by_id0 = {i["id"]: i for i in data["items"]}
+    for slot, grams in (weights or {}).items():
+        item = by_id0.get(slot_items.get(slot))
+        if item and grams is not None:
+            new_id = _set_remaining(data, item, grams)
+            for s2, iid in list(slot_items.items()):
+                if iid == item["id"] and s2 == slot:
+                    slot_items[s2] = new_id
     ams, ext = ams_location(data, printer_id), ext_location(data, printer_id)
     per_item = {}
     for slot, item_id in slot_items.items():
@@ -696,6 +705,45 @@ def park_in_ams(printer_id: str, slot_items: dict) -> int:
     if moved:
         save(data)
     return moved
+
+
+def _set_remaining(data: dict, item: dict, grams: float) -> str:
+    """One spool of item now has grams left (opened). Splits it off when there are several.
+    Returns the id of the entry that holds this spool."""
+    target = item
+    count = int(item.get("count") or 0)
+    if count > 1:
+        target = {**item, "id": secrets.token_hex(4), "count": 1}
+        item["count"] = count - 1
+        data["items"].append(target)
+        for a in (data.get("assign") or {}).values():
+            if a.get("item_id") == item["id"] and a.get("afc"):
+                a["item_id"] = target["id"]
+    target["condition"] = "angefangen"
+    target["remaining_g"] = round(max(0.0, float(grams)), 1)
+    return target["id"]
+
+
+@_transaction
+def mark_afc_linked(printer_id: str, fil: dict, item_id: str) -> None:
+    """The spool was sent to AFC: keep the manual choice with the new slot content and remember
+    the link, so the remaining weight from AFC is taken over when the printer is switched off."""
+    data = load()
+    data.setdefault("assign", {})[slot_key(printer_id, fil.get("slot"))] = {
+        "item_id": item_id, "fingerprint": slot_fingerprint(fil), "afc": True}
+    save(data)
+
+
+def afc_linked(data: dict, printer_id: str, slot) -> str | None:
+    a = (data.get("assign") or {}).get(slot_key(printer_id, slot))
+    return a.get("item_id") if a and a.get("afc") else None
+
+
+def item_weight_g(item: dict) -> float:
+    """Filament left on one spool of item (opened: remaining, else full spool)."""
+    if item.get("condition") == "angefangen" and item.get("remaining_g") is not None:
+        return float(item["remaining_g"])
+    return float(item.get("spool_g") or 1000)
 
 
 @_transaction

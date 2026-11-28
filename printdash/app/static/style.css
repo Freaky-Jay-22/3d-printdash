@@ -99,6 +99,11 @@ main { padding: 20px; max-width: 1600px; margin: 0 auto; }
 .card-body { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 10px; }
 .card-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .card-head h2 { margin: 0; font-size: 17px; }
+.card-title { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.card-title h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.web-link { display: inline-flex; padding: 3px 5px; }
+.web-link[hidden] { display: none; }
+.web-link .sym { width: 17px; height: 17px; }
 .badge { font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: var(--panel-2); color: var(--muted); white-space: nowrap; }
 .badge.printing, .badge.preparing { color: var(--info); background: color-mix(in srgb, var(--info) 15%, transparent); }
 .badge.paused { color: var(--warn); background: color-mix(in srgb, var(--warn) 15%, transparent); }
@@ -558,6 +563,7 @@ a.btn { text-decoration: none; }
 .brand-moonraker { --brand: var(--brand-moonraker); }
 .brand-creality { --brand: var(--brand-creality); }
 .brand-other { --brand: var(--brand-other); }
+.brand-elegoo { --brand: var(--brand-other); }
 .brand-group { border-left: 4px solid var(--brand); padding-left: 14px; margin: 18px 0 8px; }
 .brand-group-head { margin-bottom: 10px; }
 .brand-group-head h4 { margin: 0; font-size: 16px; color: var(--brand); }
@@ -855,3 +861,5 @@ small.ok { color: var(--ok); } small.bad { color: var(--bad); }
 .printer-grid.detailed .slot-row:not(:has(> :nth-child(7))) > .slot.ext::before { content: ""; position: absolute; left: -8px; top: 6%; bottom: 6%; border-left: 2px solid color-mix(in srgb, var(--muted) 45%, transparent); }
 .printer-grid.detailed .slot .spool-icon, .printer-grid.detailed .slot .spool-icon svg { width: min(56px, 100%) !important; height: auto !important; aspect-ratio: 1; }
 .hint.warn { color: var(--warn); }
+
+.afc-send { margin-top: 6px; font-size: 13px; padding: 4px 10px; }

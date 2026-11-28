@@ -3,6 +3,7 @@
 As an add-on the Supervisor token is used automatically. With docker compose,
 set HA_URL and HA_TOKEN (long-lived access token).
 """
+import json as _json
 import re
 
 import httpx
@@ -411,3 +412,99 @@ async def sensor_values(entity_ids: list) -> dict:
         except HAError as exc:
             out[eid] = {"state": None, "error": str(exc)}
     return out
+
+
+# -- entity registry (websocket) and the Elegoo integration --------------------------------
+_registry_cache: dict = {}
+
+
+def _ws_url() -> str | None:
+    base, _ = ha_api()
+    if not base:
+        return None
+    if base.startswith("http://supervisor/core"):
+        return "ws://supervisor/core/websocket"
+    root = base[:-4] if base.endswith("/api") else base
+    return root.replace("https://", "wss://").replace("http://", "ws://") + "/api/websocket"
+
+
+async def registry_entries(platform: str) -> list:
+    """Entity registry entries of one integration: entity_id, unique_id, device_id (cached 2 min).
+    The unique_id does not depend on the language of Home Assistant, the entity_id does."""
+    import time as _time
+    import websockets
+    hit = _registry_cache.get(platform)
+    if hit and _time.time() - hit[0] < 120:
+        return hit[1]
+    url, (_, token) = _ws_url(), ha_api()
+    if not url:
+        raise HAError(t("Home Assistant nicht verbunden"))
+    try:
+        async with websockets.connect(url, open_timeout=10, max_size=32 * 1024 * 1024) as ws:
+            await ws.recv()  # auth_required
+            await ws.send(_json.dumps({"type": "auth", "access_token": token}))
+            if _json.loads(await ws.recv()).get("type") != "auth_ok":
+                raise HAError(t("Home Assistant: Anmeldung abgelehnt"))
+            await ws.send(_json.dumps({"id": 1, "type": "config/entity_registry/list"}))
+            while True:
+                msg = _json.loads(await ws.recv())
+                if msg.get("id") == 1:
+                    break
+    except HAError:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        raise HAError(t("Home Assistant nicht erreichbar: {error}", error=exc)) from exc
+    entries = [{"entity_id": e.get("entity_id"), "unique_id": str(e.get("unique_id") or ""),
+                "device_id": e.get("device_id")}
+               for e in msg.get("result") or [] if e.get("platform") == platform and not e.get("disabled_by")]
+    _registry_cache[platform] = (_time.time(), entries)
+    return entries
+
+
+ELEGOO_PLATFORM = "elegoo_printer"
+
+
+async def elegoo_devices() -> list:
+    """Printers of the Elegoo integration: [{machine_id, device_id, name}]."""
+    entries = await registry_entries(ELEGOO_PLATFORM)
+    # unique_id = <machine id>_<key>; per device the shortest candidate is the machine id
+    # ("…_target_nozzle_temp" also ends with "_nozzle_temp")
+    per_device: dict = {}
+    for e in entries:
+        uid = e["unique_id"]
+        for key in ("_print_status", "_nozzle_temp"):
+            if uid.endswith(key):
+                mid = uid[: -len(key)]
+                dev = e.get("device_id") or mid
+                if dev not in per_device or len(mid) < len(per_device[dev]):
+                    per_device[dev] = mid
+    found = {mid: (None if dev == mid else dev) for dev, mid in per_device.items()}
+    out = []
+    for mid, dev in found.items():
+        name = mid
+        if dev:
+            try:
+                name = (await _request_text("POST", "/template", json={
+                    "template": "{{ device_attr('" + dev + "', 'name_by_user') or device_attr('" + dev + "', 'name') }}"})).strip() or mid
+            except HAError:
+                pass
+        out.append({"machine_id": mid, "device_id": dev, "name": name})
+    return out
+
+
+async def elegoo_entities(machine_id: str) -> dict:
+    """key → entity_id for one printer of the Elegoo integration (key = unique_id without the machine id)."""
+    prefix = machine_id + "_"
+    return {e["unique_id"][len(prefix):]: e["entity_id"]
+            for e in await registry_entries(ELEGOO_PLATFORM) if e["unique_id"].startswith(prefix)}
+
+
+async def states_of(entity_ids: list) -> dict:
+    """State, unit and brand of many entities with one request: {entity_id: {s, u, b}}."""
+    if not entity_ids:
+        return {}
+    ids = _json.dumps(list(entity_ids))
+    template = ("{% set ns = namespace(o={}) %}{% for e in " + ids + " %}"
+                "{% set ns.o = dict(ns.o, **{e: {'s': states(e), 'u': state_attr(e, 'unit_of_measurement'), "
+                "'b': state_attr(e, 'brand')}}) %}{% endfor %}{{ ns.o | tojson }}")
+    return _json.loads(await _request_text("POST", "/template", json={"template": template}))

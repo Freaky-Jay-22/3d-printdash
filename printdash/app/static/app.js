@@ -194,6 +194,7 @@ const SYMBOLS = {
   close: `<path d="M6 6l12 12M18 6 6 18"/>`,
   check: `<path class="a" d="M5 12.5l4.5 4.5L19 7"/>`,
   arrowRight: `<path d="M5 12h14M13 6l6 6-6 6"/>`,
+  web: `<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17"/><path class="a" d="M12 3.5c2.4 2.5 3.5 5.3 3.5 8.5s-1.1 6-3.5 8.5c-2.4-2.5-3.5-5.3-3.5-8.5s1.1-6 3.5-8.5z"/>`,
   arrowUp: `<path d="M12 19V5M6 11l6-6 6 6"/>`,
   arrowDown: `<path d="M12 5v14M6 13l6 6 6-6"/>`,
   printer: `<rect x="3.5" y="3" width="17" height="18" rx="2"/><rect x="9.5" y="6" width="5" height="3.5" rx=".8"/><path class="a" d="M11 9.5l1 1.7 1-1.7"/><rect class="a" x="9.5" y="13.5" width="5" height="4" rx=".5"/><path d="M6 17.5h12"/>`,
@@ -705,7 +706,7 @@ function buildCard(p) {
     cam,
     extras,
     el("div", { class: "card-body" },
-      el("div", { class: "card-head" }, el("h2", {}, p.name), c.badge),
+      el("div", { class: "card-head" }, el("div", { class: "card-title" }, el("h2", {}, p.name), c.web = webLink()), c.badge),
       el("div", { class: "file-row" }, c.thumb, c.file), el("div", { class: "progress-row" }, c.progress, c.pct),
       c.time, c.temps, c.fils, c.slots, c.alerts, c.actions),
   );
@@ -757,6 +758,12 @@ function setCameras(c, p) {
   c.extras.dataset.count = String(Math.min(rest.length, 3));
 }
 
+// link to the printer's own web page (Fluidd, Mainsail, Bambuddy …), opens in a new tab
+function webLink() {
+  return el("a", { class: "icon-btn web-link", target: "_blank", rel: "noopener noreferrer", hidden: true,
+    title: t("Weboberfläche des Druckers öffnen"), "aria-label": t("Weboberfläche des Druckers öffnen") }, sym("web"));
+}
+
 function updateCard(c, p) {
   c.node.className = `${c.baseClass || "card"} state-${p.state}`;
   if (!c.baseClass) {
@@ -766,6 +773,10 @@ function updateCard(c, p) {
   }
   c.badge.className = `badge ${p.state}`;
   c.badge.textContent = STATE_LABEL[p.state] || p.state;
+  if (c.web) {
+    c.web.hidden = !p.web_url;
+    if (p.web_url && c.web.getAttribute("href") !== p.web_url) c.web.href = p.web_url;
+  }
 
   // cameras
   const camKey = p.cameras.join("|") + "|" + camPausedText(p, p.cameras[0]);
@@ -947,7 +958,7 @@ function updateCardRest(c, p) {
     if (p.light !== null) {
       c.actions.append(actionBtn(p, p.light ? "light_off" : "light_on", t("Licht"), ICONS.light, p.light ? "on" : "", !canControl));
     }
-    if (p.type !== "creality") c.actions.append(el("button", {
+    if (!["creality", "elegoo"].includes(p.type)) c.actions.append(el("button", {
       class: "btn", disabled: !canControl,
       onclick: () => openPrintDialog(p.id),
     }, icon(ICONS.upload), t("Datei drucken")));
@@ -1357,11 +1368,12 @@ let settingsTab = (() => {
   catch { return "printers"; }
 })();
 // printer brands with their colour (same everywhere: Bambu green, Klipper white/grey, Creality blue, others violet)
-const PRINTER_BRANDS = [["bambu", "Bambu Lab"], ["moonraker", "Klipper / Moonraker"], ["creality", "Creality"]];
+const PRINTER_BRANDS = [["bambu", "Bambu Lab"], ["moonraker", "Klipper / Moonraker"], ["creality", "Creality"], ["elegoo", "Elegoo"]];
+const EXPERIMENTAL_BRANDS = ["creality", "elegoo"];
 // models confirmed by us or by users (same list as in the README)
 const TESTED_PRINTERS = {
   bambu: ["X1C", "P1S", "P2S"],
-  moonraker: ["Snapmaker U1", "Qidi Q2", "Elegoo Centauri Carbon (COSMOS)"],
+  moonraker: ["Snapmaker U1", "Qidi Q2", "Elegoo Centauri Carbon (nur COSMOS-Firmware, nicht Original-Firmware)"],
   creality: ["K1C"],
 };
 const brandOf = (p) => (PRINTER_BRANDS.some(([k]) => k === p?.type) ? p.type : "other");
@@ -1385,6 +1397,7 @@ function renderSettings() {
     bambu: () => ({ id: "", type: "bambu", name: "Bambu Lab", host: "", serial: "", access_code: "", camera: true }),
     moonraker: () => ({ id: "", type: "moonraker", name: "Klipper", url: "", api_key: "", light_object: "", light_on_gcode: "", light_off_gcode: "", camera_url: "" }),
     creality: () => ({ id: "", type: "creality", name: "Creality", host: "", camera: true, camera_url: "" }),
+    elegoo: () => ({ id: "", type: "elegoo", name: "Centauri Carbon 2", host: "", access_code: "", camera: true, camera_url: "" }),
   };
   const known = PRINTER_BRANDS.map(([k]) => k);
   for (const [brand, name] of [...PRINTER_BRANDS, ["other", t("Andere")]]) {
@@ -1393,10 +1406,10 @@ function renderSettings() {
     const tested = TESTED_PRINTERS[brand];
     pSec.append(el("div", { class: `brand-group brand-${brand}` },
       el("div", { class: "brand-group-head" },
-        el("h4", {}, name, brand === "creality" ? el("span", { class: "tag" }, t("experimentell")) : null,
+        el("h4", {}, name, EXPERIMENTAL_BRANDS.includes(brand) ? el("span", { class: "tag" }, t("experimentell")) : null,
           list.length ? el("span", { class: "note" }, ` · ${list.length}`) : null),
         tested ? el("div", { class: "tested" }, el("span", { class: "note" }, t("Getestet:")),
-          ...tested.map((m) => el("span", { class: "chip" }, m))) : null,
+          ...tested.map((m) => el("span", { class: "chip" }, t(m)))) : null,
         tested ? el("p", { class: "note tested-ask" }, t("Dein Drucker fehlt in der Liste? Probier ihn aus oder melde dich auf "),
           el("a", { href: `${REPO_URL}/issues`, target: "_blank", rel: "noopener" }, "GitHub"), t(" oder "),
           el("a", { href: DISCORD_URL, target: "_blank", rel: "noopener" }, "Discord"), ".") : null),
@@ -2091,7 +2104,7 @@ function amsSensorFields(p) {
 }
 
 const openMore = new WeakSet();  // printers whose "more options" are unfolded (kept while the settings are redrawn)
-const PRINTER_TYPE_NAMES = { bambu: "Bambu Lab (LAN)", moonraker: "Klipper / Moonraker", creality: "Creality (experimentell)" };
+const PRINTER_TYPE_NAMES = { bambu: "Bambu Lab (LAN)", moonraker: "Klipper / Moonraker", creality: "Creality (experimentell)", elegoo: "Elegoo Centauri Carbon 2 (experimentell)" };
 
 function printerItem(p) {
   const remove = el("button", { class: "btn danger", onclick: () => {
@@ -2190,7 +2203,8 @@ function printerItem(p) {
         field(t("Name"), p, "name"),
         field(t("IP-Adresse"), p, "host", { placeholder: "192.168.1.40" }),
         field(t("Seriennummer"), p, "serial", { placeholder: "00M00A000000000", hint: t("Am Drucker: Einstellungen → Gerät") }),
-        field(t("LAN-Zugangscode"), p, "access_code", { type: "password", hint: t("Am Drucker: Einstellungen → Netzwerk (WLAN)") })]),
+        field(t("LAN-Zugangscode"), p, "access_code", { type: "password", hint: t("Am Drucker: Einstellungen → Netzwerk (WLAN)") }),
+        webUrlField(p, false)]),
       group(t("Kamera"), [
         field(t("Eingebaute Kamera verwenden"), p, "camera", { type: "checkbox", hint: "" }),
         ...printerOrient(p)], t("Für die Kamera muss am Drucker „LAN Only Liveview“ (Einstellungen → Netzwerk) eingeschaltet sein.")),
@@ -2212,9 +2226,25 @@ function printerItem(p) {
     item.append(
       group(t("Verbindung"), [
         field(t("Name"), p, "name"),
-        field(t("IP-Adresse"), p, "host", { placeholder: "192.168.1.42" })],
+        field(t("IP-Adresse"), p, "host", { placeholder: "192.168.1.42" }),
+        webUrlField(p, false)],
         t("Experimentell: für Creality-Drucker mit der normalen Firmware (K1-Serie, ohne Root). Mit Root und Moonraker besser „Klipper / Moonraker“ wählen. Dateien senden geht noch nicht.")),
       group(t("Kamera"), [cameraChoice(t("Automatisch (eingebaute Kamera)")), ...printerOrient(p)]),
+      more(t("Steckdose, Zeitraffer, Wartung"), powerGroup(), timelapseGroup(), maintGroup()));
+  } else if (p.type === "elegoo") {
+    const viaHa = p.source === "ha";
+    const conn = [field(t("Name"), p, "name"),
+      field(t("Datenquelle"), p, "source", { options: [["", t("Direkt im Netzwerk (LAN)")], ["ha", t("Über Home Assistant (Elegoo-Integration)")]],
+        onchange: () => renderSettings() })];
+    if (viaHa) conn.push(elegooDeviceField(p));
+    else conn.push(field(t("IP-Adresse"), p, "host", { placeholder: "192.168.1.42" }),
+      field(t("Zugangscode"), p, "access_code", { type: "password", hint: t("Am Drucker: Einstellungen → Netzwerk. Leer = Standardcode des Druckers.") }));
+    conn.push(webUrlField(p, false));
+    item.append(
+      group(t("Verbindung"), conn, viaHa
+        ? t("Die Daten kommen von der Elegoo-Integration in Home Assistant (braucht keine eigene Verbindung zum Drucker). Pause, Weiter, Stopp und Licht laufen über deren Knöpfe.")
+        : t("Experimentell: Elegoo Centauri Carbon 2 mit der normalen Firmware. Am Drucker muss der LAN-Modus (LAN Only) eingeschaltet sein. Weiter, Pause, Stopp und Licht gehen, Dateien senden noch nicht. CANVAS meldet Material und Farbe, aber keinen Füllstand.")),
+      group(t("Kamera"), [cameraChoice(viaHa ? t("Automatisch (Kamera der Elegoo-Integration)") : t("Automatisch (eingebaute Kamera)")), ...printerOrient(p)]),
       more(t("Steckdose, Zeitraffer, Wartung"), powerGroup(), timelapseGroup(), maintGroup()));
   } else {
     const result = el("span", { class: "probe-result" });
@@ -2230,7 +2260,8 @@ function printerItem(p) {
     const conn = group(t("Verbindung"), [
       field(t("Name"), p, "name"),
       field(t("Moonraker-URL"), p, "url", { placeholder: "http://192.168.1.41:7125" }),
-      field("API-Key", p, "api_key", { type: "password", placeholder: t("meist leer") })]);
+      field("API-Key", p, "api_key", { type: "password", placeholder: t("meist leer") }),
+      webUrlField(p, true)]);
     item.append(conn,
       group(t("Kamera"), [cameraChoice(t("Automatisch (von Moonraker)")), ...printerOrient(p)]),
       group(t("Filament"), [filamentSystemField(p)]),
@@ -2268,6 +2299,34 @@ function printerItem(p) {
       } }, t("Verbindung testen")), result), camInfo);
   }
   return item;
+}
+
+// printer of the Elegoo integration in Home Assistant (list loaded when the settings open)
+let elegooDevices = null;
+function elegooDeviceField(p) {
+  const opts = [["", t("Automatisch (wenn nur ein Drucker)")]];
+  const f = field(t("Drucker in Home Assistant"), p, "ha_device", { options: opts });
+  const fill = (list, error) => {
+    const sel = f.querySelector("select");
+    if (!sel) return;
+    for (const d of list) {
+      if (![...sel.options].some((o) => o.value === d.machine_id)) sel.append(el("option", { value: d.machine_id }, d.name));
+    }
+    if (p.ha_device && ![...sel.options].some((o) => o.value === p.ha_device)) sel.append(el("option", { value: p.ha_device }, p.ha_device));
+    sel.value = p.ha_device || "";
+    if (error || !list.length) f.append(el("small", {}, error || t("Keine Elegoo-Integration gefunden. Ist sie in Home Assistant eingerichtet?")));
+  };
+  if (elegooDevices) fill(elegooDevices.devices || [], elegooDevices.error);
+  else api("api/ha/elegoo_devices").then((r) => { elegooDevices = r; fill(r.devices || [], r.error); }).catch(() => fill([], null));
+  return f;
+}
+
+// optional link to the printer's web page; Klipper fills it in itself (Moonraker host, port 80)
+function webUrlField(p, auto) {
+  return field(t("Weboberfläche (Link)"), p, "web_url", {
+    placeholder: auto ? t("automatisch: Adresse des Druckers") : "http://192.168.1.50:8000",
+    hint: auto ? t("Optional. Leer = Fluidd/Mainsail unter der Adresse des Druckers. «-» = kein Link.")
+               : t("Optional, z. B. Bambuddy oder eine andere Weboberfläche. Erscheint als Symbol auf der Druckerkarte.") });
 }
 
 async function saveSettings(notifyUser) {
@@ -2378,7 +2437,7 @@ function openDetail(pid) {
   d.node.append(
     el("header", { class: "detail-head" },
       el("button", { class: "btn", onclick: closeDetail }, sym("back"), " ", t("Übersicht")),
-      d.title, d.badge, el("span", { class: "spacer" }),
+      d.title, d.web = webLink(), d.badge, el("span", { class: "spacer" }),
       el("div", { class: "seg", role: "group", "aria-label": t("Ansicht") }, d.layoutBtns, d.stdBtn), fsBtn,
       el("button", { class: "icon-btn", "aria-label": t("Schliessen"), onclick: closeDetail }, sym("close"))),
     fill(d.body,
@@ -2874,6 +2933,21 @@ function materialFamily(m) {
   return String(m || "").toUpperCase().split(/[\s_/-]+/)[0];
 }
 
+// AFC lane with a spool chosen by hand: send material, colour and remaining weight to AFC.
+// From then on 3D-PrintDash takes the remaining weight from AFC when the printer is switched off.
+function afcSendButton(pr, f) {
+  if (!f.lane || !f.manual || !f.item_id || f.item_id === "none" || readOnlyFil()) return null;
+  return el("button", { class: "btn afc-send", title: t("Material, Farbe und Restgewicht dieser Spule an AFC senden"),
+    onclick: async (e) => {
+      e.currentTarget.disabled = true;
+      try {
+        const r = await api("api/filament/afc_send", { method: "POST", json: { printer_id: pr.printer_id, slot: f.slot } });
+        toast(t("An AFC gesendet ({0} g)", r.weight_g), "ok");
+        loadFilament();
+      } catch (err) { toast(err.message, "bad"); e.currentTarget.disabled = false; }
+    } }, t("An AFC senden"));
+}
+
 // dropdown on a loaded slot: which stored spool is this?
 function assignSelect(pr, f) {
   // own picker instead of <select>: shows a colour dot and the storage location of every spool
@@ -2974,7 +3048,7 @@ function printerPanel() {
               el("span", { class: "loaded-badge" }, sym("printer"), ` ${where}`),
               f.active ? el("span", { class: "badge printing mini" }, t("druckt gerade")) : null,
               el("span", { class: "note" }, t("zurück nach: {0}", home))),
-            assignSelect(pr, f)),
+            assignSelect(pr, f), afcSendButton(pr, f)),
           readOnlyFil() ? null : el("button", { class: "icon-btn", title: t("Bearbeiten"), "aria-label": t("Bearbeiten"), onclick: () => openSpoolDialog(item) }, sym("pencil"))));
       } else {
         const add = () => openSpoolDialog({ location: firstLocId(true), material: (f.type || "").split(" ")[0],
