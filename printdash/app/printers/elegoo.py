@@ -101,6 +101,10 @@ class ElegooPrinter(BasePrinter):
         self._last_rx = 0.0
         self._pending: dict = {}
         self._seen_exceptions: set = set()
+        # how the last print ended – the printer shows "finished" only briefly (or not at all)
+        # and clears the file name at once, so the end is remembered for a while
+        self._job = {"file": None, "progress": 0, "left": None, "ended": None, "at": 0.0}
+        self._last_codes = None
 
     # -- lifecycle -------------------------------------------------------
     async def start(self):
@@ -234,12 +238,14 @@ class ElegooPrinter(BasePrinter):
                     self._gaps += 1
                 self._last_seq = seq if isinstance(seq, int) else self._last_seq
                 _merge(self.status, result)
+                self._note_job()
             elif method == 6008:
                 self.attrs.update(result)
             else:
                 asked = self._pending.pop(("id", data.get("id")), None)
                 if asked == 1002 and isinstance(result.get("machine_status"), dict):
                     self.status = result
+                    self._note_job()
                 elif asked == 1001:
                     self.attrs.update(result)
                 elif asked == 2005 and isinstance(result.get("canvas_info"), dict):
@@ -260,6 +266,34 @@ class ElegooPrinter(BasePrinter):
         self._publish_raw({"id": rid, "method": method, "params": params or {}})
 
     # -- state -----------------------------------------------------------
+    def _note_job(self):
+        """Called with every status change: remember the file, the progress and how the job ended."""
+        ms, ps = self.status.get("machine_status") or {}, self.status.get("print_status") or {}
+        state = self._state(ms, ps)
+        codes = (ms.get("status"), ms.get("sub_status"), ps.get("state"))
+        if codes != self._last_codes:  # every change in the log: shows what a real printer sends
+            log.info("%s: status %s, sub_status %s, job %s → %s", self.name, *codes, state)
+            self._last_codes = codes
+        job = self._job
+        if state in ("printing", "paused", "preparing"):
+            if ps.get("filename"):
+                if ps["filename"] != job["file"]:
+                    job.update(file=ps["filename"], progress=0, left=None)
+                job["ended"] = None
+            prog = _int(ps.get("progress") if ps.get("progress") is not None else ms.get("progress"))
+            if prog is not None:
+                job["progress"] = max(job["progress"], prog)
+            if ps.get("remaining_time_sec") is not None:
+                job["left"] = _int(ps.get("remaining_time_sec"))
+        elif state in ("finished", "cancelled", "failed") and job["file"] and not job["ended"]:
+            job.update(ended=state, at=time.time())
+        elif state in ("idle", "error") and job["file"] and not job["ended"]:
+            # straight back to idle: done if it got to (almost) 100 %, otherwise stopped
+            done = job["progress"] >= 98 or (job["left"] is not None and job["left"] <= 60 and job["progress"] >= 90)
+            job.update(ended="finished" if done else ("failed" if state == "error" else "cancelled"), at=time.time())
+            log.info("%s: print ended without an end state from the printer, saved as %s (%s %%)",
+                     self.name, job["ended"], job["progress"])
+
     def _state(self, ms: dict, ps: dict) -> str:
         code, sub = _int(ms.get("status")), _int(ms.get("sub_status")) or 0
         job = str(ps.get("state") or "").lower()
@@ -300,6 +334,13 @@ class ElegooPrinter(BasePrinter):
             if key not in self._seen_exceptions:
                 self._seen_exceptions.add(key)
                 log.info("%s: printer reports error code(s) %s", self.name, codes)
+        job = self._job
+        if state in ("idle", "error") and job["ended"] and time.time() - job["at"] < 120:
+            # keep showing how the last print ended for a moment, so it is saved correctly
+            state = job["ended"]
+            ps = {**ps, "filename": ps.get("filename") or job["file"]}
+        elif state == "idle" and job["ended"]:
+            job.update(file=None, ended=None)
         st["state"] = state
         if ps.get("filename") and state != "idle":
             st["filename"] = os.path.basename(str(ps["filename"]))

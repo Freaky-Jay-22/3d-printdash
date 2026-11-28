@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.15
+
+**English**
+- Fix (Elegoo Centauri Carbon 2): finished prints are no longer saved as "unknown" in the history
+
+**Deutsch**
+- Behoben (Elegoo Centauri Carbon 2): fertige Drucke werden in der Historie nicht mehr als «unbekannt» gespeichert
+
 ## 0.3.14
 
 **English**
