@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.16
+
+**English**
+- Fix (Elegoo Centauri Carbon 2): finished prints are now also saved correctly when the data comes from Home Assistant or the printer stops counting before 100 %
+
+**Deutsch**
+- Behoben (Elegoo Centauri Carbon 2): fertige Drucke werden jetzt auch richtig gespeichert, wenn die Daten von Home Assistant kommen oder der Drucker vor 100 % aufhört zu zählen
+
 ## 0.3.15
 
 **English**

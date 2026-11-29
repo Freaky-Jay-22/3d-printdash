@@ -76,7 +76,53 @@ def discover_serial(host: str, timeout: float = 3.0) -> dict | None:
         sock.close()
 
 
-class ElegooPrinter(BasePrinter):
+DONE_FROM = 95  # the CC2 often stops counting at ~96 %: from here an end without "finished" counts as done
+END_HOLD_S = 120
+
+
+class _JobEnd:
+    """The CC2 goes straight back to idle after a print and clears the file name, often without
+    reporting "finished" and below 100 %. Remember the job while it runs and decide how it ended."""
+
+    def _job_init(self):
+        self._job = {"file": None, "progress": 0, "left": None, "ended": None, "at": 0.0}
+        self._last_codes = None
+
+    def _job_track(self, state: str, file, progress, left, codes=None):
+        if codes is not None and codes != self._last_codes:  # every change in the log
+            log.info("%s: status %s → %s", self.name, " / ".join(str(c) for c in codes), state)
+            self._last_codes = codes
+        job = self._job
+        if state in ("printing", "paused", "preparing"):
+            if file:
+                if file != job["file"]:
+                    job.update(file=file, progress=0, left=None)
+                job["ended"] = None
+            if progress is not None:
+                job["progress"] = max(job["progress"], progress)
+            if left is not None:
+                job["left"] = left
+        elif state in ("finished", "cancelled", "failed") and job["file"] and not job["ended"]:
+            job.update(ended=state, at=time.time())
+        elif state in ("idle", "error") and job["file"] and not job["ended"]:
+            done = job["progress"] >= DONE_FROM or (job["left"] is not None and job["left"] <= 60
+                                                    and job["progress"] >= 90)
+            job.update(ended="finished" if done else ("failed" if state == "error" else "cancelled"),
+                       at=time.time())
+            log.info("%s: print ended without an end state from the printer, saved as %s (%s %%)",
+                     self.name, job["ended"], job["progress"])
+
+    def _job_view(self, state: str, file):
+        """Keep showing how the last print ended for a moment, so it is saved correctly."""
+        job = self._job
+        if state in ("idle", "error") and job["ended"] and time.time() - job["at"] < END_HOLD_S:
+            return job["ended"], file or job["file"]
+        if state == "idle" and job["ended"]:
+            job.update(file=None, ended=None)
+        return state, file
+
+
+class ElegooPrinter(_JobEnd, BasePrinter):
     type = "elegoo"
 
     def __init__(self, cfg: dict):
@@ -101,10 +147,7 @@ class ElegooPrinter(BasePrinter):
         self._last_rx = 0.0
         self._pending: dict = {}
         self._seen_exceptions: set = set()
-        # how the last print ended – the printer shows "finished" only briefly (or not at all)
-        # and clears the file name at once, so the end is remembered for a while
-        self._job = {"file": None, "progress": 0, "left": None, "ended": None, "at": 0.0}
-        self._last_codes = None
+        self._job_init()
 
     # -- lifecycle -------------------------------------------------------
     async def start(self):
@@ -267,32 +310,11 @@ class ElegooPrinter(BasePrinter):
 
     # -- state -----------------------------------------------------------
     def _note_job(self):
-        """Called with every status change: remember the file, the progress and how the job ended."""
+        """Called with every status change (the end of a print can be very short)."""
         ms, ps = self.status.get("machine_status") or {}, self.status.get("print_status") or {}
-        state = self._state(ms, ps)
-        codes = (ms.get("status"), ms.get("sub_status"), ps.get("state"))
-        if codes != self._last_codes:  # every change in the log: shows what a real printer sends
-            log.info("%s: status %s, sub_status %s, job %s → %s", self.name, *codes, state)
-            self._last_codes = codes
-        job = self._job
-        if state in ("printing", "paused", "preparing"):
-            if ps.get("filename"):
-                if ps["filename"] != job["file"]:
-                    job.update(file=ps["filename"], progress=0, left=None)
-                job["ended"] = None
-            prog = _int(ps.get("progress") if ps.get("progress") is not None else ms.get("progress"))
-            if prog is not None:
-                job["progress"] = max(job["progress"], prog)
-            if ps.get("remaining_time_sec") is not None:
-                job["left"] = _int(ps.get("remaining_time_sec"))
-        elif state in ("finished", "cancelled", "failed") and job["file"] and not job["ended"]:
-            job.update(ended=state, at=time.time())
-        elif state in ("idle", "error") and job["file"] and not job["ended"]:
-            # straight back to idle: done if it got to (almost) 100 %, otherwise stopped
-            done = job["progress"] >= 98 or (job["left"] is not None and job["left"] <= 60 and job["progress"] >= 90)
-            job.update(ended="finished" if done else ("failed" if state == "error" else "cancelled"), at=time.time())
-            log.info("%s: print ended without an end state from the printer, saved as %s (%s %%)",
-                     self.name, job["ended"], job["progress"])
+        progress = ps.get("progress") if ps.get("progress") is not None else ms.get("progress")
+        self._job_track(self._state(ms, ps), ps.get("filename"), _num(progress), _int(ps.get("remaining_time_sec")),
+                        codes=(ms.get("status"), ms.get("sub_status"), ps.get("state")))
 
     def _state(self, ms: dict, ps: dict) -> str:
         code, sub = _int(ms.get("status")), _int(ms.get("sub_status")) or 0
@@ -334,13 +356,8 @@ class ElegooPrinter(BasePrinter):
             if key not in self._seen_exceptions:
                 self._seen_exceptions.add(key)
                 log.info("%s: printer reports error code(s) %s", self.name, codes)
-        job = self._job
-        if state in ("idle", "error") and job["ended"] and time.time() - job["at"] < 120:
-            # keep showing how the last print ended for a moment, so it is saved correctly
-            state = job["ended"]
-            ps = {**ps, "filename": ps.get("filename") or job["file"]}
-        elif state == "idle" and job["ended"]:
-            job.update(file=None, ended=None)
+        state, file = self._job_view(state, ps.get("filename"))
+        ps = {**ps, "filename": file}
         st["state"] = state
         if ps.get("filename") and state != "idle":
             st["filename"] = os.path.basename(str(ps["filename"]))
@@ -457,7 +474,7 @@ def _seconds(value, unit) -> int | None:
     return int(v * factor)
 
 
-class ElegooHaPrinter(BasePrinter):
+class ElegooHaPrinter(_JobEnd, BasePrinter):
     """Elegoo printer whose data comes from the Elegoo integration in Home Assistant
     (one connection to the printer less). Commands go through its buttons and light."""
     type = "elegoo"
@@ -470,6 +487,7 @@ class ElegooHaPrinter(BasePrinter):
         self.online = False
         self._task = None
         self._note = None
+        self._job_init()
 
     async def start(self):
         self._task = asyncio.create_task(self._run())
@@ -504,6 +522,11 @@ class ElegooHaPrinter(BasePrinter):
                     status = (self.vals.get("print_status") or {}).get("s")
                     nozzle = (self.vals.get("nozzle_temp") or {}).get("s")
                     self.online = status not in OFF or nozzle not in OFF
+                    if self.online:
+                        self._job_track(self._ha_state(), self._v("filename"), _num(self._v("percent_complete")),
+                                        _seconds(self._v("ticks_remaining"),
+                                                 (self.vals.get("ticks_remaining") or {}).get("u")),
+                                        codes=(status, self._v("current_status")))
                 else:
                     self.online = False
             except asyncio.CancelledError:
@@ -518,16 +541,16 @@ class ElegooHaPrinter(BasePrinter):
         s = (self.vals.get(key) or {}).get("s")
         return None if s in OFF else s
 
+    def _ha_state(self) -> str:
+        state = HA_STATES.get(str(self._v("print_status") or "idle").lower(), "idle")
+        return "idle" if state == "preparing" and not self._v("filename") else state
+
     def snapshot(self) -> dict:
         st = self.base_state()
         st["online"] = self.online
         if not self.online:
             return st
-        job = str(self._v("print_status") or "idle").lower()
-        filename = self._v("filename")
-        state = HA_STATES.get(job, "idle")
-        if state == "preparing" and not filename:
-            state = "idle"
+        state, filename = self._job_view(self._ha_state(), self._v("filename"))
         err = str(self._v("print_error") or "none").lower()
         if err not in ("none", "0"):
             st["error"] = t("Druckerfehler {code}", code=err)
