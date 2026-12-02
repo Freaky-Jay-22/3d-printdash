@@ -30,7 +30,7 @@ for the Klipper printer, a spreadsheet or notes for your filament, and Home Assi
 
 ### Features
 
-- **Overview** (compact or detailed): one card per printer with camera, status, progress, time left and
+- **Overview** (compact, detailed or farm, card size adjustable): one card per printer with camera, status, progress, time left and
   estimated finish, layer, temperatures and loaded filaments
 - **Detail view** (click a card): all cameras large in four layouts, plus all details, controls and recent
   prints, optionally full screen
@@ -453,7 +453,7 @@ Klipper-Drucker, eine Tabelle oder Notizen fürs Filament und Home Assistant fü
 
 ### Funktionen
 
-- **Übersicht** (kompakt oder ausführlich): eine Karte pro Drucker mit Kamera, Status, Fortschritt, Restzeit
+- **Übersicht** (kompakt, ausführlich oder Farm, Kartengrösse einstellbar): eine Karte pro Drucker mit Kamera, Status, Fortschritt, Restzeit
   und voraussichtlichem Ende, Schicht, Temperaturen und geladenen Filamenten
 - **Detailansicht** (Karte anklicken): alle Kameras gross in vier Ansichten, dazu alle Infos, Steuerung und
   die letzten Drucke, auf Wunsch im Vollbild

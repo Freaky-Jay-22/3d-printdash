@@ -500,11 +500,11 @@ async def elegoo_entities(machine_id: str) -> dict:
 
 
 async def states_of(entity_ids: list) -> dict:
-    """State, unit and brand of many entities with one request: {entity_id: {s, u, b}}."""
+    """State, unit, brand and file name of many entities with one request: {entity_id: {s, u, b, f}}."""
     if not entity_ids:
         return {}
     ids = _json.dumps(list(entity_ids))
     template = ("{% set ns = namespace(o={}) %}{% for e in " + ids + " %}"
                 "{% set ns.o = dict(ns.o, **{e: {'s': states(e), 'u': state_attr(e, 'unit_of_measurement'), "
-                "'b': state_attr(e, 'brand')}}) %}{% endfor %}{{ ns.o | tojson }}")
+                "'b': state_attr(e, 'brand'), 'f': state_attr(e, 'filename')}}) %}{% endfor %}{{ ns.o | tojson }}")
     return _json.loads(await _request_text("POST", "/template", json={"template": template}))

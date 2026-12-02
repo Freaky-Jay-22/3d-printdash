@@ -27,7 +27,7 @@ for the Klipper printer, a spreadsheet or notes for your filament, and Home Assi
 
 ## Features
 
-- **Overview** (compact or detailed): one card per printer with camera, status, progress, time left and
+- **Overview** (compact, detailed or farm, card size adjustable): one card per printer with camera, status, progress, time left and
   estimated finish, layer, temperatures and loaded filaments
 - **Detail view** (click a card): all cameras large in four layouts, plus all details, controls and recent
   prints, optionally full screen

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.17
+
+**English**
+- Fix (Elegoo Centauri Carbon 2): filament usage and costs are now recorded and subtracted from the spool
+- New (Elegoo Centauri Carbon 2): preview image of the current print (direct connection)
+- New: card size in the overview (large, medium, small), medium and small use the full screen width
+- New: overview layout Farm with many narrow cards, camera, progress and finish time large, everything else small
+
+**Deutsch**
+- Behoben (Elegoo Centauri Carbon 2): Filamentverbrauch und Kosten werden jetzt erfasst und von der Spule abgezogen
+- Neu (Elegoo Centauri Carbon 2): Vorschaubild des laufenden Drucks (direkte Verbindung)
+- Neu: Kartengrösse in der Übersicht (gross, mittel, klein), mittel und klein nutzen die ganze Bildschirmbreite
+- Neu: Übersicht Farm mit vielen schmalen Karten, Kamera, Fortschritt und Fertigzeit gross, alles andere klein
+
 ## 0.3.16
 
 **English**

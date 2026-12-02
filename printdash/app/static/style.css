@@ -622,7 +622,34 @@ a.btn { text-decoration: none; }
 .loaded-tabs button { padding: 6px 10px; font-size: 13px; }
 .loaded-tabs button[class*="brand-"].active { border-bottom-color: var(--brand); }
 /* overview: switch compact / detailed (per browser) */
-.overview-tools { display: flex; justify-content: flex-end; margin: -4px 0 10px; }
+.overview-tools { display: flex; justify-content: flex-end; margin: -4px 0 10px; gap: 8px; flex-wrap: wrap; }
+.overview-tools .seg[hidden] { display: none; }
+.seg-label { display: inline-flex; align-items: center; gap: 3px; padding: 0 8px; font-size: 12.5px; color: var(--muted); background: var(--panel-2); border-right: 1px solid var(--line); }
+.seg-label .sym { width: 14px; height: 14px; }
+/* card size (compact layout): medium and small use the full screen width */
+main:has(> #view-overview.active > .printer-grid.size-m), main:has(> #view-overview.active > .printer-grid.size-s),
+main:has(> #view-overview.active > .printer-grid.farm) { max-width: none; }
+.printer-grid.size-m { grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 14px; }
+.printer-grid.size-s { grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 10px; }
+.printer-grid.size-m .card-body { padding: 12px 14px 14px; gap: 8px; }
+.printer-grid.size-m .card-head h2 { font-size: 16px; }
+.printer-grid.size-m .time-row .big { font-size: 19px; }
+.printer-grid.size-s .card-body { padding: 9px 11px 11px; gap: 6px; }
+.printer-grid.size-s .card-head { gap: 6px; }
+.printer-grid.size-s .card-head h2 { font-size: 14.5px; }
+.printer-grid.size-s .badge { font-size: 11px; padding: 2px 7px; }
+.printer-grid.size-s .file, .printer-grid.size-s .time-row .small { font-size: 12px; }
+.printer-grid.size-s .time-row { gap: 10px; }
+.printer-grid.size-s .time-row .big { font-size: 16px; }
+.printer-grid.size-s .chips { gap: 4px; }
+.printer-grid.size-s .chip { font-size: 11.5px; padding: 2px 6px; }
+.printer-grid.size-s .progress { height: 6px; }
+.printer-grid.size-s .actions { gap: 5px; }
+.printer-grid.size-s .actions .btn { padding: 4px 8px; font-size: 12px; }
+.printer-grid.size-s .alert { font-size: 12px; padding: 6px 8px; }
+.printer-grid.size-s .cam-label { font-size: 10.5px; }
+/* test build: simulated extra cards are only for looking, not for clicking buttons */
+.card.sim button, .card.sim .web-link { pointer-events: none; opacity: .5; }
 .progress-row { display: flex; align-items: center; gap: 10px; }
 .progress-row .progress { flex: 1; }
 .progress-row .pct { display: none; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -863,3 +890,43 @@ small.ok { color: var(--ok); } small.bad { color: var(--bad); }
 .hint.warn { color: var(--warn); }
 
 .afc-send { margin-top: 6px; font-size: 13px; padding: 4px 10px; }
+
+/* overview «farm»: many narrow cards; camera, progress, time left and finish time large, everything else very small */
+.farm-row { display: none; }
+.printer-grid.farm { grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: 8px; }
+.printer-grid.farm .card-body { padding: 6px 8px 8px; gap: 4px; }
+.printer-grid.farm .card-head { gap: 4px; }
+.printer-grid.farm .card-head h2 { font-size: 13.5px; }
+.printer-grid.farm .web-link { padding: 0 2px; } .printer-grid.farm .web-link .sym { width: 13px; height: 13px; }
+.printer-grid.farm .badge { font-size: 10px; padding: 1px 6px; }
+.printer-grid.farm .file { font-size: 10.5px; }
+.printer-grid.farm .job-thumb { display: none; }
+.printer-grid.farm .progress { height: 6px; }
+.printer-grid.farm .farm-row { display: flex; align-items: baseline; gap: 8px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; }
+.printer-grid.farm .farm-row b { font-size: 17px; font-weight: 650; }
+.printer-grid.farm .farm-row .eta { margin-left: auto; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.printer-grid.farm .farm-row:not(:has(b)) { font-size: 12px; color: var(--muted); }
+.printer-grid.farm .farm-row.paused b { color: var(--warn); }
+.printer-grid.farm .time-row { gap: 2px 8px; }
+.printer-grid.farm .time-row .t-main { display: none; }
+.printer-grid.farm .time-row .small { font-size: 10px; }
+.printer-grid.farm .chips { gap: 3px; }
+.printer-grid.farm .chip { font-size: 10px; padding: 1px 4px; gap: 3px; border-radius: 4px; }
+.printer-grid.farm .chip .sym, .printer-grid.farm .chip svg { width: 10px; height: 10px; }
+.printer-grid.farm .swatch { width: 8px; height: 8px; }
+.printer-grid.farm .alert { font-size: 10.5px; padding: 3px 6px; border-radius: 5px; }
+.printer-grid.farm .actions { gap: 3px; margin-top: 0; }
+.printer-grid.farm .actions .btn { padding: 2px 6px; font-size: 10px; gap: 3px; }
+.printer-grid.farm .actions .btn svg { width: 11px; height: 11px; }
+.printer-grid.farm .cam-extras { display: none; }
+.printer-grid.farm .mtile { padding: 2px 5px; border-radius: 4px; gap: 0; min-width: 0; }
+.printer-grid.farm .mtile b .muted { font-size: 9px; }
+.printer-grid.farm .mtile b { font-size: 11px; }
+.printer-grid.farm .mtile small { font-size: 9px; }
+.printer-grid.farm .mtile small .sym { width: 9px; height: 9px; }
+.printer-grid.farm .fil-box { padding: 3px 5px; border-radius: 5px; }
+.printer-grid.farm .fil-box .spool-icon, .printer-grid.farm .fil-box .spool-icon svg { width: 12px !important; height: 12px !important; }
+.printer-grid.farm .fil-box-spools { gap: 2px 6px; }
+.printer-grid.farm .chip.fil { font-size: 10px; padding: 0 2px; }
+.printer-grid.farm .tl-note .btn { padding: 2px 6px; font-size: 10px; }
+.printer-grid.farm .tl-note .btn .sym { width: 11px; height: 11px; }

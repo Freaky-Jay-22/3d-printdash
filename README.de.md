@@ -28,7 +28,7 @@ Klipper-Drucker, eine Tabelle oder Notizen fürs Filament und Home Assistant fü
 
 ## Funktionen
 
-- **Übersicht** (kompakt oder ausführlich): eine Karte pro Drucker mit Kamera, Status, Fortschritt, Restzeit
+- **Übersicht** (kompakt, ausführlich oder Farm, Kartengrösse einstellbar): eine Karte pro Drucker mit Kamera, Status, Fortschritt, Restzeit
   und voraussichtlichem Ende, Schicht, Temperaturen und geladenen Filamenten
 - **Detailansicht** (Karte anklicken): alle Kameras gross in vier Ansichten, dazu alle Infos, Steuerung und
   die letzten Drucke, auf Wunsch im Vollbild

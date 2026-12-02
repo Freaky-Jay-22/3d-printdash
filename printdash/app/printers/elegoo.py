@@ -7,6 +7,7 @@ is read with its own request. Camera: MJPEG on port 8080.
 Own code, written from the published protocol descriptions (facts only).
 """
 import asyncio
+import base64
 import json
 import logging
 import os
@@ -85,10 +86,10 @@ class _JobEnd:
     reporting "finished" and below 100 %. Remember the job while it runs and decide how it ended."""
 
     def _job_init(self):
-        self._job = {"file": None, "progress": 0, "left": None, "ended": None, "at": 0.0}
+        self._job = {"file": None, "progress": 0, "left": None, "used_mm": None, "ended": None, "at": 0.0}
         self._last_codes = None
 
-    def _job_track(self, state: str, file, progress, left, codes=None):
+    def _job_track(self, state: str, file, progress, left, codes=None, used_mm=None):
         if codes is not None and codes != self._last_codes:  # every change in the log
             log.info("%s: status %s → %s", self.name, " / ".join(str(c) for c in codes), state)
             self._last_codes = codes
@@ -96,12 +97,14 @@ class _JobEnd:
         if state in ("printing", "paused", "preparing"):
             if file:
                 if file != job["file"]:
-                    job.update(file=file, progress=0, left=None)
+                    job.update(file=file, progress=0, left=None, used_mm=None)
                 job["ended"] = None
             if progress is not None:
                 job["progress"] = max(job["progress"], progress)
             if left is not None:
                 job["left"] = left
+            if used_mm:
+                job["used_mm"] = max(job["used_mm"] or 0, used_mm)
         elif state in ("finished", "cancelled", "failed") and job["file"] and not job["ended"]:
             job.update(ended=state, at=time.time())
         elif state in ("idle", "error") and job["file"] and not job["ended"]:
@@ -146,6 +149,7 @@ class ElegooPrinter(_JobEnd, BasePrinter):
         self._gaps = 0
         self._last_rx = 0.0
         self._pending: dict = {}
+        self._waiting: dict = {}  # request id → asyncio future (answers we wait for)
         self._seen_exceptions: set = set()
         self._job_init()
 
@@ -285,6 +289,9 @@ class ElegooPrinter(_JobEnd, BasePrinter):
             elif method == 6008:
                 self.attrs.update(result)
             else:
+                fut = self._waiting.pop(data.get("id"), None)
+                if fut is not None and self._loop:
+                    self._loop.call_soon_threadsafe(lambda f=fut, r=result: f.done() or f.set_result(r))
                 asked = self._pending.pop(("id", data.get("id")), None)
                 if asked == 1002 and isinstance(result.get("machine_status"), dict):
                     self.status = result
@@ -301,12 +308,55 @@ class ElegooPrinter(_JobEnd, BasePrinter):
         if self._client and self.registered:
             self._client.publish(self._topic(self._client_id, "api_request"), json.dumps(payload), qos=1)
 
-    def _request(self, method: int, params: dict | None = None):
+    def _request(self, method: int, params: dict | None = None, fut=None) -> int:
         with self._lock:
             rid = self._next_id
             self._next_id += 1
             self._pending[("id", rid)] = method
+            if fut is not None:
+                self._waiting[rid] = fut
         self._publish_raw({"id": rid, "method": method, "params": params or {}})
+        return rid
+
+    async def _ask(self, method: int, params: dict, timeout: float = 10) -> dict | None:
+        """Request and wait for the answer."""
+        if not self.registered:
+            return None
+        fut = asyncio.get_running_loop().create_future()
+        rid = self._request(method, params, fut)
+        try:
+            return await asyncio.wait_for(fut, timeout)
+        except asyncio.TimeoutError:
+            self._waiting.pop(rid, None)
+            return None
+
+    async def fetch_job_meta(self, st: dict) -> dict | None:
+        """Filament weight (grams, from the slicer) and preview image of the running file."""
+        with self._lock:
+            name = (self.status.get("print_status") or {}).get("filename")
+        if not name:
+            return None
+        out = {}
+        detail = await self._ask(1046, {"storage_media": "local", "filename": name}) or {}
+        grams = _num(detail.get("total_filament_used"))
+        if grams and grams > 0:
+            out["weight_g"] = grams
+            kinds = [str(c.get("name") or "").strip() for c in detail.get("color_map") or [] if isinstance(c, dict)]
+            if len(kinds) == 1 and kinds[0]:
+                out["materials"] = [{"type": kinds[0], "g": grams}]
+            log.info("%s: file needs %s g filament", self.name, grams)
+        else:
+            log.info("%s: no filament weight in the file details", self.name)
+        thumb = await self._ask(1045, {"storage_media": "local", "file_name": name}) or {}
+        data = thumb.get("thumbnail")
+        if isinstance(data, str) and data:
+            try:
+                raw = base64.b64decode(data.split(",", 1)[-1])
+                if raw[:4] == b"\x89PNG":
+                    out["thumb"], out["thumb_type"] = raw, "image/png"
+            except ValueError:
+                pass
+        return out or None
 
     # -- state -----------------------------------------------------------
     def _note_job(self):
@@ -314,7 +364,8 @@ class ElegooPrinter(_JobEnd, BasePrinter):
         ms, ps = self.status.get("machine_status") or {}, self.status.get("print_status") or {}
         progress = ps.get("progress") if ps.get("progress") is not None else ms.get("progress")
         self._job_track(self._state(ms, ps), ps.get("filename"), _num(progress), _int(ps.get("remaining_time_sec")),
-                        codes=(ms.get("status"), ms.get("sub_status"), ps.get("state")))
+                        codes=(ms.get("status"), ms.get("sub_status"), ps.get("state")),
+                        used_mm=_num(ps.get("filament_used")))
 
     def _state(self, ms: dict, ps: dict) -> str:
         code, sub = _int(ms.get("status")), _int(ms.get("sub_status")) or 0
@@ -369,7 +420,7 @@ class ElegooPrinter(_JobEnd, BasePrinter):
             if state in ("printing", "paused", "preparing"):
                 left = _int(ps.get("remaining_time_sec"))
                 st["remaining_s"] = max(0, left) if left is not None else None
-            used = _num(ps.get("filament_used"))
+            used = _num(ps.get("filament_used")) or self._job.get("used_mm")
             st["filament_used_mm"] = used if used and used > 0 else None
         temps = []
         ex, bed, box = s.get("extruder") or {}, s.get("heater_bed") or {}, s.get("ztemperature_sensor") or {}
@@ -600,6 +651,17 @@ class ElegooHaPrinter(_JobEnd, BasePrinter):
                 "remain": None,
             })
         return out
+
+    async def fetch_job_meta(self, st: dict) -> dict | None:
+        """Filament weight of the running file: the Elegoo integration reads it from the printer's
+        file details (sensor «Total Filament Used», grams, with the file name as attribute)."""
+        val = self.vals.get("total_filament_used") or {}
+        grams = _num(val.get("s"))
+        name = os.path.basename(str(val.get("f") or ""))
+        if not grams or grams <= 0 or (name and st.get("filename") and name != st["filename"]):
+            return None
+        log.info("%s: file needs %s g filament (Elegoo integration)", self.name, grams)
+        return {"weight_g": grams}
 
     async def command(self, action: str):
         from .. import ha

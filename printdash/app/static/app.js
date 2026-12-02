@@ -632,24 +632,74 @@ function renderRooms() {
 }
 
 // layout of the overview (per browser): "compact" = cards as before, "detailed" = wide card with the values on
-// the camera image and the filament slots as large spools
-const OVERVIEW_LAYOUTS = [["compact", "Kompakt"], ["detailed", "Ausführlich"]];
+// the camera image and the filament slots as large spools, "farm" = many narrow cards with only camera, progress
+// and finish time (print farms, large screens)
+const OVERVIEW_LAYOUTS = [["compact", "Kompakt"], ["detailed", "Ausführlich"], ["farm", "Farm"]];
 let overviewLayout = (() => {
-  try { return localStorage.getItem("pd-overview-layout") === "detailed" ? "detailed" : "compact"; } catch { return "compact"; }
+  try { const v = localStorage.getItem("pd-overview-layout"); return OVERVIEW_LAYOUTS.some(([k]) => k === v) ? v : "compact"; } catch { return "compact"; }
 })();
+// card size in the compact layout (per browser): the browser works out how many cards fit next to each other;
+// medium and small also use the full screen width (large monitors / TVs)
+const OVERVIEW_SIZES = [["l", "Gross"], ["m", "Mittel"], ["s", "Klein"]];
+let overviewSize = (() => {
+  try { const v = localStorage.getItem("pd-overview-size"); return OVERVIEW_SIZES.some(([k]) => k === v) ? v : "l"; } catch { return "l"; }
+})();
+function applyOverviewClasses() {
+  const grid = $("#printer-grid");
+  grid.classList.toggle("detailed", overviewLayout === "detailed");
+  grid.classList.toggle("farm", overviewLayout === "farm");
+  for (const [k] of OVERVIEW_SIZES) grid.classList.toggle(`size-${k}`, overviewLayout === "compact" && k === overviewSize);
+}
+// test build only: repeat the real printers as extra cards to check the layout with many printers
+const SIM_KEY = "pd-test-sim-cards";
+const SIM_STEPS = [0, 6, 12, 24];
+let simCards = (() => { try { return Number(localStorage.getItem(SIM_KEY)) || 0; } catch { return 0; } })();
+function overviewPrinters() {
+  const real = lastState?.printers || [];
+  if (!lastState?.test_build || !simCards || !real.length) return real;
+  const extra = [];
+  for (let i = 0; i < simCards; i++) {
+    const p = real[i % real.length];
+    extra.push({ ...p, id: `${p.id}~sim${i}`, simOf: p.id, name: `${p.name} #${i + 2}`, cameras: [], job: p.job ? { ...p.job, thumb: null } : p.job });
+  }
+  return [...real, ...extra];
+}
 function renderOverviewTools() {
   const box = $("#overview-tools");
   box.hidden = !(lastState?.printers || []).length;
   if (box.childElementCount) {
-    for (const b of box.querySelectorAll(".seg-btn")) b.classList.toggle("active", b.dataset.layout === overviewLayout);
+    for (const b of box.querySelectorAll(".seg-btn[data-layout]")) b.classList.toggle("active", b.dataset.layout === overviewLayout);
+    for (const b of box.querySelectorAll(".seg-btn[data-size]")) b.classList.toggle("active", b.dataset.size === overviewSize);
+    for (const b of box.querySelectorAll(".seg-btn[data-sim]")) b.classList.toggle("active", Number(b.dataset.sim) === simCards);
+    box.querySelector(".seg.sizes").hidden = overviewLayout !== "compact";
+    const sim = box.querySelector(".seg.sim");
+    if (sim) sim.hidden = !lastState?.test_build;
     return;
   }
+  if (lastState?.test_build) {
+    box.append(el("div", { class: "seg sim", role: "group", title: t("Nur Testversion: zusätzliche Karten zum Prüfen") },
+      el("span", { class: "seg-label" }, sym("flask"), " +"),
+      ...SIM_STEPS.map((n) => el("button", { type: "button", class: `seg-btn std${n === simCards ? " active" : ""}`, "data-sim": n,
+        onclick: () => {
+          simCards = n;
+          try { n ? localStorage.setItem(SIM_KEY, String(n)) : localStorage.removeItem(SIM_KEY); } catch { /* ignore */ }
+          renderOverview();
+        } }, String(n)))));
+  }
+  box.append(el("div", { class: "seg sizes", role: "group", "aria-label": t("Kartengrösse"), hidden: overviewLayout !== "compact" },
+    ...OVERVIEW_SIZES.map(([key, label]) => el("button", { type: "button", class: `seg-btn std${key === overviewSize ? " active" : ""}`,
+      "data-size": key, onclick: () => {
+        overviewSize = key;
+        try { localStorage.setItem("pd-overview-size", key); } catch { /* private mode */ }
+        applyOverviewClasses();
+        renderOverviewTools();
+      } }, t(label)))));
   box.append(el("div", { class: "seg", role: "group", "aria-label": t("Ansicht") },
     ...OVERVIEW_LAYOUTS.map(([key, label]) => el("button", { type: "button", class: `seg-btn std${key === overviewLayout ? " active" : ""}`,
       "data-layout": key, onclick: () => {
         overviewLayout = key;
         try { localStorage.setItem("pd-overview-layout", key); } catch { /* private mode */ }
-        $("#printer-grid").classList.toggle("detailed", key === "detailed");
+        applyOverviewClasses();
         renderOverviewTools();
       } }, t(label)))));
 }
@@ -657,9 +707,9 @@ function renderOverview() {
   if (!lastState) return;
   renderRooms();
   renderOverviewTools();
-  $("#printer-grid").classList.toggle("detailed", overviewLayout === "detailed");
+  applyOverviewClasses();
   const grid = $("#printer-grid");
-  const printers = lastState.printers;
+  const printers = overviewPrinters();
   $("#empty-overview").hidden = printers.length > 0;
   const ids = new Set(printers.map((p) => p.id));
   for (const [id, c] of cards) {
@@ -677,7 +727,7 @@ function renderOverview() {
 }
 
 function buildCard(p) {
-  const node = el("article", { class: "card", "data-id": p.id });
+  const node = el("article", { class: `card${p.simOf ? " sim" : ""}`, "data-id": p.id });
   const cam = el("div", { class: "cam" });
   const extras = el("div", { class: "cam-extras", hidden: true });
   const ovl = el("div", { class: "cam-ovl" });
@@ -691,6 +741,7 @@ function buildCard(p) {
     thumb: el("img", { class: "job-thumb", alt: "", hidden: true }),
     bar: el("div", { class: "bar" }),
     progress: null,
+    farm: el("div", { class: "farm-row" }),
     time: el("div", { class: "time-row" }),
     temps: el("div", { class: "chips" }),
     fils: el("div", { class: "chips" }),
@@ -700,14 +751,14 @@ function buildCard(p) {
   c.progress = el("div", { class: "progress" }, c.bar);
   node.addEventListener("click", (e) => {
     if (e.target.closest("button, a, select, input")) return;
-    openDetail(p.id);
+    openDetail(p.simOf || p.id);
   });
   node.append(
     cam,
     extras,
     el("div", { class: "card-body" },
       el("div", { class: "card-head" }, el("div", { class: "card-title" }, el("h2", {}, p.name), c.web = webLink()), c.badge),
-      el("div", { class: "file-row" }, c.thumb, c.file), el("div", { class: "progress-row" }, c.progress, c.pct),
+      el("div", { class: "file-row" }, c.thumb, c.file), el("div", { class: "progress-row" }, c.progress, c.pct), c.farm,
       c.time, c.temps, c.fils, c.slots, c.alerts, c.actions),
   );
   return c;
@@ -801,11 +852,11 @@ function updateCard(c, p) {
   // time row
   c.time.innerHTML = "";
   if (ACTIVE.includes(p.state)) {
-    c.time.append(el("span", { class: "big" }, `${p.progress ?? 0} %`));
+    c.time.append(el("span", { class: "big t-main" }, `${p.progress ?? 0} %`));
     if (p.remaining_s !== null && p.remaining_s !== undefined) {
       c.time.append(
-        el("span", {}, el("span", { class: "big" }, fmtDuration(p.remaining_s)), el("span", { class: "small" }, t(" übrig"))),
-        el("span", { class: "small" }, t("fertig ca. {0}", fmtEta(p.remaining_s))),
+        el("span", { class: "t-main" }, el("span", { class: "big" }, fmtDuration(p.remaining_s)), el("span", { class: "small" }, t(" übrig"))),
+        el("span", { class: "small t-main" }, t("fertig ca. {0}", fmtEta(p.remaining_s))),
       );
     }
     if (p.total_layers) c.time.append(el("span", { class: "small" }, t("Schicht {0}/{1}", p.layer ?? 0, p.total_layers)));
@@ -813,6 +864,15 @@ function updateCard(c, p) {
     if (fil) c.time.append(el("span", { class: "small", title: t("Filament für diesen Druck (laut Slicer)") }, `≈ ${fil}`));
   }
   c.time.hidden = !c.time.childElementCount;
+
+  // farm layout: one short line – percent and finish time while printing, otherwise the state
+  const farmActive = ACTIVE.includes(p.state);
+  c.farm.className = `farm-row ${p.state}`;
+  c.farm.replaceChildren(...(farmActive
+    ? [el("b", {}, `${p.progress ?? 0} %`),
+       p.remaining_s != null ? el("b", {}, fmtDuration(p.remaining_s)) : "",
+       p.remaining_s != null ? el("span", { class: "eta" }, t("fertig ca. {0}", fmtEta(p.remaining_s))) : ""]
+    : [el("span", {}, c.file.textContent && p.state !== "off" && p.online ? (STATE_LABEL[p.state] || p.state) : c.file.textContent)]));
 
   // temperatures (+ power) as small tiles: value on top, thermometer + name below – clearly separated
   const mtile = (value, label, sub = "", cls = "", title = "") => el("div", { class: `mtile ${cls}`, title },
