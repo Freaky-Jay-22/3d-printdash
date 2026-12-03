@@ -865,14 +865,7 @@ function updateCard(c, p) {
   }
   c.time.hidden = !c.time.childElementCount;
 
-  // farm layout: one short line – percent and finish time while printing, otherwise the state
-  const farmActive = ACTIVE.includes(p.state);
-  c.farm.className = `farm-row ${p.state}`;
-  c.farm.replaceChildren(...(farmActive
-    ? [el("b", {}, `${p.progress ?? 0} %`),
-       p.remaining_s != null ? el("b", {}, fmtDuration(p.remaining_s)) : "",
-       p.remaining_s != null ? el("span", { class: "eta" }, t("fertig ca. {0}", fmtEta(p.remaining_s))) : ""]
-    : [el("span", {}, c.file.textContent && p.state !== "off" && p.online ? (STATE_LABEL[p.state] || p.state) : c.file.textContent)]));
+  if (c.farm) updateFarmRow(c, p);
 
   // temperatures (+ power) as small tiles: value on top, thermometer + name below – clearly separated
   const mtile = (value, label, sub = "", cls = "", title = "") => el("div", { class: `mtile ${cls}`, title },
@@ -961,6 +954,18 @@ function buildSlots(box, p) {
         String(f.slot) === "Ext" && i ? [el("div", { class: "slot-sep" }), tileOf(f)] : [tileOf(f)])) : ""));
   }
   box.hidden = !box.childElementCount;
+}
+
+// farm layout: one short line – percent, time left and finish time while printing, otherwise the state
+// (only overview cards have it, the detail page uses updateCard too)
+function updateFarmRow(c, p) {
+  const farmActive = ACTIVE.includes(p.state);
+  c.farm.className = `farm-row ${p.state}`;
+  c.farm.replaceChildren(...(farmActive
+    ? [el("b", {}, `${p.progress ?? 0} %`),
+       p.remaining_s != null ? el("b", {}, fmtDuration(p.remaining_s)) : "",
+       p.remaining_s != null ? el("span", { class: "eta" }, t("fertig ca. {0}", fmtEta(p.remaining_s))) : ""]
+    : [el("span", {}, c.file.textContent && p.state !== "off" && p.online ? (STATE_LABEL[p.state] || p.state) : c.file.textContent)]));
 }
 
 function updateCardRest(c, p) {

@@ -16,6 +16,7 @@ log = logging.getLogger("printdash.manager")
 END_STATUS = {"finished": "finished", "failed": "failed", "cancelled": "cancelled",
               "error": "failed", "idle": "unknown"}
 NOTIFY_HMS = ("fatal", "serious", "common")
+GHOST_JOB_S = 120  # active phases without a file up to this long are not saved as prints
 META_STATES = ("preparing", "printing", "paused", "finished", "failed", "cancelled")
 
 
@@ -540,7 +541,11 @@ class Manager:
         elif job is not None:
             del self._jobs[pid]
             self._auto_off[pid] = time.time()
-            asyncio.create_task(self._finish_job(printer, job, cur, self._job_slots.pop(pid, set())))
+            if self._is_ghost_job(job, state):
+                self._job_slots.pop(pid, None)
+                self._ams_start.pop(pid, None)
+            else:
+                asyncio.create_task(self._finish_job(printer, job, cur, self._job_slots.pop(pid, set())))
 
         prev_state = prev["state"] if prev else None
         ncfg = self.cfg.get("notify", {})
@@ -564,6 +569,19 @@ class Manager:
         if ncfg.get("on_pause") and state == "paused" and prev_state == "printing":
             asyncio.create_task(self._notify(
                 printer, t("⏸️ {printer}: pausiert", printer=printer.name), self._describe(cur, t("Druck wurde pausiert."))))
+
+    @staticmethod
+    def _is_ghost_job(job_id, state) -> bool:
+        """A short active phase without a file and without a real end (e.g. Klipper starting up after switching on,
+        or a firmware restart at the start of a print) is not a print: remove it instead of saving «unknown»."""
+        if END_STATUS.get(state, "unknown") != "unknown":
+            return False
+        row = history.get_job(job_id)
+        if not row or row.get("filename") or time.time() - (row.get("started_at") or 0) > GHOST_JOB_S:
+            return False
+        log.info("Ignoring short job without file (%s s, state %s)", int(time.time() - row["started_at"]), state)
+        history.delete_job(job_id)
+        return True
 
     # -- job preview / filament ------------------------------------------
     def _maybe_load_meta(self, printer, cur):

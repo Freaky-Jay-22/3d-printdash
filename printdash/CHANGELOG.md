@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.18
+
+**English**
+- Fix: printer details were empty since 0.3.17 (camera, temperatures and buttons missing)
+- Fix (Klipper): switching the printer on or restarting Klipper no longer adds an unknown print to the history
+- Fix (Klipper): time left no longer drops to 0 when a print takes longer than the slicer estimate
+
+**Deutsch**
+- Behoben: Druckerdetails waren seit 0.3.17 leer (Kamera, Temperaturen und Knöpfe fehlten)
+- Behoben (Klipper): Einschalten oder Neustart von Klipper erzeugt keinen unbekannten Druck mehr in der Historie
+- Behoben (Klipper): Die Restzeit fällt nicht mehr auf 0, wenn ein Druck länger dauert als vom Slicer geschätzt
+
 ## 0.3.17
 
 **English**

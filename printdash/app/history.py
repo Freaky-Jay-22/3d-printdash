@@ -57,6 +57,12 @@ def open_job(printer_id):
         return dict(row) if row else None
 
 
+def get_job(job_id):
+    with _lock, _conn() as c:
+        row = c.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
+        return dict(row) if row else None
+
+
 def set_energy_start(job_id, kwh):
     """Energy meter reading (kWh) at the start of the print."""
     with _lock, _conn() as c:

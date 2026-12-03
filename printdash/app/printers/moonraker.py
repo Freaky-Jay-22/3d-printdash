@@ -63,6 +63,21 @@ def _parse_color(value, argb=False, rgb=False):
     return None
 
 
+
+def remaining_time(estimated: float | None, duration: float, progress: float) -> int | None:
+    """Time left in seconds. The slicer estimate is good early on, the real speed (time so far / progress) gets better
+    towards the end, so the two are mixed by progress. Long prints often run longer than the slicer said: then the
+    slicer part would reach 0 while layers are still left, so only the real speed counts."""
+    by_speed = duration / progress - duration if progress > 0.02 else None
+    if not estimated:
+        return int(by_speed) if by_speed is not None else None
+    by_slicer = estimated - duration
+    if by_speed is None:
+        return max(0, int(by_slicer))
+    if by_slicer <= 0:
+        return max(0, int(by_speed))
+    return max(0, int(by_slicer * (1 - progress) + by_speed * progress))
+
 class MoonrakerPrinter(BasePrinter):
     type = "moonraker"
 
@@ -345,10 +360,7 @@ class MoonrakerPrinter(BasePrinter):
             duration = ps.get("print_duration") or 0
             st["elapsed_s"] = int(ps.get("total_duration") or 0)
             if st["state"] in ("printing", "paused"):
-                if self._estimated_time:
-                    st["remaining_s"] = max(0, int(self._estimated_time - duration))
-                elif progress > 0.02:
-                    st["remaining_s"] = int(duration / progress - duration)
+                st["remaining_s"] = remaining_time(self._estimated_time, duration, progress)
 
         temps = []
         active = s.get("toolhead", {}).get("extruder")
