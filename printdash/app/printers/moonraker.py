@@ -78,6 +78,36 @@ def remaining_time(estimated: float | None, duration: float, progress: float) ->
         return max(0, int(by_speed))
     return max(0, int(by_slicer * (1 - progress) + by_speed * progress))
 
+
+# Flashforge VDS filament dryer with OpenCreator (Creator 5 Pro): Klipper object with one entry per chamber.
+# Seen on a real dryer: idle = mode 0, drying = mode 2, paused = mode 3 (still "drying": true); connected false =
+# dryer off or unplugged (then the values are old). Material names = profiles of the C5_DRYER_MATERIAL macro.
+DRYER_OBJECT = "creator5_dryer"
+DRYER_MATERIALS = ("PLA", "PETG", "TPU", "ABS", "ASA-CF", "PA", "PPA-CF", "PVA")
+
+
+def dryer_view(d: dict) -> dict:
+    connected = bool(d.get("connected"))
+    chambers = []
+    for name, c in sorted((d.get("chambers") or {}).items()):
+        c = c or {}
+        if not connected:
+            state = "offline"
+        elif c.get("mode") == 3:
+            state = "paused"
+        elif c.get("drying"):
+            state = "drying"
+        else:
+            state = "idle"
+        chambers.append({
+            "id": str(name),
+            "state": state,
+            "temp": _to_float(c.get("temperature")) if connected else None,
+            "hum": _to_float(c.get("humidity")) if connected else None,
+            "left_min": int(c.get("remaining_minutes") or 0) if state in ("drying", "paused") else None,
+        })
+    return {"connected": connected, "chambers": chambers, "materials": list(DRYER_MATERIALS)}
+
 class MoonrakerPrinter(BasePrinter):
     type = "moonraker"
 
@@ -215,7 +245,7 @@ class MoonrakerPrinter(BasePrinter):
                 if self.system_key() == "afc":
                     # AFC: the main object (which lane is loaded) and one object per lane
                     objs += [o for o in self.objects if o == "AFC" or o.startswith(AFC_LANE_PREFIXES)]
-                for extra in ("print_task_config", "filament_detect"):
+                for extra in ("print_task_config", "filament_detect", DRYER_OBJECT):
                     if extra in self.objects:
                         objs.append(extra)
                 if getattr(self, "qidi_box", False):
@@ -397,6 +427,8 @@ class MoonrakerPrinter(BasePrinter):
                 "hum": _to_float(s.get(o, {}).get("humidity")),
                 "hum_level": None,
             } for i, o in enumerate(self.box_sensors)]
+        if DRYER_OBJECT in s:
+            st["dryer"] = dryer_view(s[DRYER_OBJECT])
         st["versions"] = self.versions
 
         light_obj = self.light_object()
@@ -530,6 +562,29 @@ class MoonrakerPrinter(BasePrinter):
         except httpx.HTTPError as exc:
             raise PrinterError(str(exc)) from exc
         return lines
+
+    async def dryer(self, action: str, chamber: str, material: str = ""):
+        """Flashforge VDS dryer (OpenCreator): start with a material profile, pause or stop one or both chambers."""
+        if DRYER_OBJECT not in self.objects:
+            raise PrinterError(t("Kein Trockner gefunden"))
+        chamber = (chamber or "").upper()
+        if chamber not in ("A", "B", "AB"):
+            raise PrinterError(t("Unbekannte Kammer"))
+        if action == "start":
+            if material not in DRYER_MATERIALS:
+                raise PrinterError(t("Unbekanntes Material"))
+            script = f"C5_DRYER_MATERIAL MATERIAL={material} CHAMBER={chamber}"
+        elif action == "pause":
+            script = f"C5_DRYER_PAUSE CHAMBER={chamber}"
+        elif action == "stop":
+            script = f"C5_DRYER_STOP CHAMBER={chamber}"
+        else:
+            raise PrinterError(t("Unbekannter Befehl: {action}", action=action))
+        try:
+            await self._gcode(script)
+        except httpx.HTTPError as exc:
+            raise PrinterError(t("Moonraker nicht erreichbar: {error}", error=redact(exc))) from exc
+        log.info("%s: dryer %s", self.name, script)
 
     async def _gcode(self, script: str):
         await self._post("/printer/gcode/script", json={"script": script})

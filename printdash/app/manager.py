@@ -27,6 +27,14 @@ def file_stem(name) -> str:
     return re.sub(r"[\s_]+", "", base).lower()
 
 
+
+_FILE_EXT = re.compile(r"\.(gcode\.3mf|gcode|gco|bgcode|3mf)$", re.I)
+
+
+def file_label(name: str) -> str:
+    """File name for messages, without .gcode / .3mf / .bgcode."""
+    return _FILE_EXT.sub("", name or "") or (name or "")
+
 class Manager:
     def __init__(self):
         self.cfg = config_store.load()
@@ -54,6 +62,7 @@ class Manager:
         self._ext_checked = set()  # Klipper printers whose external-spool location was checked
         self._spool_cache = {}
         self._energy_auto = {}
+        self._wh = {}            # job id -> [Wh so far, time of last reading, last W, seconds covered]
         self._watt_sensor = {}   # plug entity -> its power sensor (W) or None   # printer id -> (plug entity, its energy meter or None)   # printer id -> (time, {material family: spool material})
         self._ams_start = {}     # printer id -> {slot: {remain, spool_g, type}} at the start of the print
         self.maint = {}          # printer id -> maintenance task status (refreshed every 30 s)
@@ -280,18 +289,45 @@ class Manager:
         except Exception:  # noqa: BLE001
             log.exception("Energy meter at print start")
 
+    def _add_watts(self, job_id, watts):
+        """Add up the plug's power (read every 5 s) to Wh for the running print. Many energy meters only count in coarse
+        steps or report rarely, so short prints would show 0 kWh; the sum of the power readings is fine-grained."""
+        now = time.time()
+        acc = self._wh.get(job_id)
+        if acc is None:
+            self._wh[job_id] = [0.0, now, watts, 0.0]
+            return
+        gap = now - acc[1]
+        if watts is not None and acc[2] is not None and 0 < gap <= 60:   # longer gaps (app paused, HA away) are skipped
+            acc[0] += (acc[2] + watts) / 2 * gap / 3600
+            acc[3] += gap
+        acc[1], acc[2] = now, watts
+
     async def _energy_used(self, pid, job_id):
-        """(kWh, cost) of a finished print, or (None, None) without an energy meter."""
+        """(kWh, cost) of a finished print, or (None, None) without an energy meter or power sensor.
+        The meter (difference start/end) is used unless it is missing or clearly too coarse – then the summed power."""
+        acc = self._wh.pop(job_id, None)
         try:
             start = await asyncio.to_thread(history.energy_start, job_id)
             entity = await self._energy_entity(pid) if start is not None else None
             end = await ha.read_energy(entity) if entity else None
         except Exception:  # noqa: BLE001
             log.exception("Energy meter at print end")
+            start = end = None
+        meter = round(end - start, 3) if start is not None and end is not None and end >= start else None
+        summed = None
+        if acc and acc[0] > 0:
+            row = await asyncio.to_thread(history.get_job, job_id)
+            duration = time.time() - ((row or {}).get("started_at") or time.time())
+            if duration <= 0 or acc[3] >= 0.9 * duration:   # only if the readings cover (almost) the whole print
+                summed = round(acc[0] / 1000, 3)
+        if meter is not None and (summed is None or meter >= 0.5 * summed):
+            kwh = meter
+        elif summed is not None:
+            kwh = summed
+            log.info("%s: energy from power readings %.3f kWh (meter: %s)", pid, summed, meter)
+        else:
             return None, None
-        if start is None or end is None or end < start:
-            return None, None   # no meter, or it was reset during the print
-        kwh = round(end - start, 3)
         price = float((self.cfg.get("costs") or {}).get("electricity_price_per_kwh") or 0)
         return kwh, (round(kwh * price, 2) if price > 0 else None)
 
@@ -323,6 +359,9 @@ class Manager:
                 "error": None,
                 "watts": await self._watts(entity),
             }
+            job_id = self._jobs.get(pid)
+            if job_id is not None:
+                self._add_watts(job_id, self.power[pid]["watts"])
         except ha.HAError as exc:
             self.power[pid] = {"entity": entity, "on": None, "available": False, "error": str(exc)}
 
@@ -625,7 +664,7 @@ class Manager:
     def _describe(self, st, text) -> str:
         parts = [text]
         if st.get("filename"):
-            parts.append(t("Datei: {file}", file=st["filename"]))
+            parts.append(t("Datei: {file}", file=file_label(st["filename"])))
         if st.get("progress") is not None:
             parts.append(t("Fortschritt: {progress} %", progress=st["progress"]))
         return "\n".join(parts)

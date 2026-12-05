@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.3.19
+
+**English**
+- New (Klipper, experimental): Flashforge VDS filament dryer with OpenCreator – status per chamber, start, pause and stop
+- New: cancelled prints are counted separately in the history
+- Improved: energy use is now also recorded for short prints (from the plug's power readings)
+- Improved: file names are shown without .gcode / .3mf
+- Improved: Creality K1 and Elegoo Centauri Carbon 2 are no longer experimental
+- Fix: long file names no longer push the status out of the history entry
+
+**Deutsch**
+- Neu (Klipper, experimentell): Flashforge VDS-Filamenttrockner mit OpenCreator – Zustand pro Kammer, Start, Pause und Stopp
+- Neu: Abgebrochene Drucke werden in der Historie separat gezählt
+- Verbessert: Der Stromverbrauch wird jetzt auch bei kurzen Drucken erfasst (aus der Leistung der Steckdose)
+- Verbessert: Dateinamen werden ohne .gcode / .3mf angezeigt
+- Verbessert: Creality K1 und Elegoo Centauri Carbon 2 sind nicht mehr experimentell
+- Behoben: Lange Dateinamen schieben den Status nicht mehr aus dem Historien-Eintrag
+
 ## 0.3.18
 
 **English**

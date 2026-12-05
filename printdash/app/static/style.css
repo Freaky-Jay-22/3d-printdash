@@ -313,9 +313,10 @@ body.detail-open { overflow: hidden; }
 .job .thumb { display: flex; gap: 4px; width: auto; aspect-ratio: auto; background: none; }
 .job .thumb img { width: 96px; aspect-ratio: 16/9; border-radius: 6px; background: #000; }
 .job .thumb img.preview { width: 54px; aspect-ratio: 1; object-fit: contain; background: var(--panel-2); }
-.job { grid-template-columns: auto 1fr auto; }
+.job { grid-template-columns: auto minmax(0, 1fr) auto; }
+.job > * { min-width: 0; }  /* long file names must not push the status and bin out of the row */
 @media (max-width: 640px) {
-  .job { grid-template-columns: auto 1fr; }
+  .job { grid-template-columns: auto minmax(0, 1fr); }
   .job .thumb img { width: 72px; }
 }
 .job .thumb { min-width: 96px; }
@@ -930,3 +931,10 @@ small.ok { color: var(--ok); } small.bad { color: var(--bad); }
 .printer-grid.farm .chip.fil { font-size: 10px; padding: 0 2px; }
 .printer-grid.farm .tl-note .btn { padding: 2px 6px; font-size: 10px; }
 .printer-grid.farm .tl-note .btn .sym { width: 11px; height: 11px; }
+/* filament dryer at the printer (VDS with OpenCreator) */
+.dryer-ctl { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.dryer-ctl select { min-width: 0; }
+.fil-climate .dryer-state { font-weight: 600; }
+.fil-climate .dryer-state.drying { color: var(--ok); }
+.fil-climate .dryer-state.paused { color: var(--warn); }
+.fil-climate .dryer-state.offline { color: var(--muted); }

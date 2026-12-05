@@ -218,6 +218,19 @@ async def printer_command(pid: str, body: dict):
     return {"ok": True}
 
 
+@app.post("/api/printers/{pid}/dryer")
+async def printer_dryer(pid: str, body: dict):
+    """Filament dryer at the printer (Flashforge VDS with OpenCreator): start / pause / stop a chamber."""
+    printer = _printer(pid)
+    if not hasattr(printer, "dryer"):
+        raise HTTPException(404, t("Kein Trockner gefunden"))
+    try:
+        await printer.dryer(str(body.get("action", "")), str(body.get("chamber", "")), str(body.get("material", "")))
+    except PrinterError as exc:
+        raise HTTPException(400, str(exc))
+    return {"ok": True}
+
+
 @app.post("/api/printers/{pid}/power")
 async def printer_power(pid: str, body: dict):
     _printer(pid)

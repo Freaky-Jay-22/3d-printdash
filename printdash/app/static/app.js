@@ -87,6 +87,8 @@ function fmtEnergy(kwh, cost) {
   if (kwh === null || kwh === undefined) return "";
   return [`${Number(kwh).toFixed(kwh < 10 ? 2 : 1)} kWh`, fmtCost(cost)].filter(Boolean).join(" · ");
 }
+// file name for display: without .gcode / .3mf / .bgcode (the full name stays in the tooltip and in the data)
+const fileLabel = (name) => (name ? String(name).replace(/\.(gcode\.3mf|gcode|gco|bgcode|3mf)$/i, "") || name : "");
 function fmtMaterials(list) {
   return (list || []).map((x) => `${x.type} ${Math.round(x.g)} g`).join(" · ");
 }
@@ -838,7 +840,7 @@ function updateCard(c, p) {
 
   // file + progress
   c.file.textContent = p.state === "off" ? t("Drucker ist ausgeschaltet")
-    : p.filename || (p.online ? t("Kein Druckauftrag") : (p.power?.on ? t("Startet / verbindet …") : t("Drucker nicht erreichbar")));
+    : fileLabel(p.filename) || (p.online ? t("Kein Druckauftrag") : (p.power?.on ? t("Startet / verbindet …") : t("Drucker nicht erreichbar")));
   c.file.title = p.filename || "";
   if (c.thumb) {
     const src = p.job?.thumb ? `api/printers/${p.id}/thumbnail?k=${encodeURIComponent(p.job.key)}` : "";
@@ -933,7 +935,47 @@ function amsClimate(p) {
     if (parts.length) climate.push(el("span", { class: "fil-climate", title: `${a.name} · ${own ? t("eigener Sensor (Home Assistant)") : t("Werte vom AMS")}` },
       el("b", {}, a.name), ...parts));
   }
-  return climate;
+  return [...climate, ...dryerClimate(p)];
+}
+
+// filament dryer at the printer (Flashforge VDS with OpenCreator): one entry per chamber, like the AMS climate
+const DRYER_STATE = { drying: "trocknet", paused: "pausiert", idle: "bereit", offline: "nicht verbunden" };
+function dryerClimate(p) {
+  return (p.dryer?.chambers || []).map((ch) => {
+    const parts = [el("span", { class: `dryer-state ${ch.state}` }, t(DRYER_STATE[ch.state] || ch.state))];
+    if (ch.temp != null) parts.push(el("span", {}, sym("thermo", { level: ch.temp / 90 }), ` ${Math.round(ch.temp)}°`));
+    if (ch.hum != null) parts.push(el("span", {}, sym("drop", { level: ch.hum }), ` ${Math.round(ch.hum)} %`));
+    if (ch.left_min) parts.push(el("span", { title: t("Restzeit") }, sym("clock"), ` ${fmtDuration(ch.left_min * 60)}`));
+    return el("span", { class: "fil-climate dryer", title: t("Trockner, Kammer {0}", ch.id) }, el("b", {}, `VDS ${ch.id}`), ...parts);
+  });
+}
+
+// dryer controls on the printer details: chamber, material, start / pause / stop (macros of OpenCreator)
+function dryerControls(d, p) {
+  const dr = p.dryer;
+  d.dryerSec.hidden = !dr;
+  if (!dr) return;
+  if (!d.dryerBox.childElementCount) {
+    const run = async (action, btn) => {
+      btn.disabled = true;
+      try {
+        await api(`api/printers/${encodeURIComponent(p.id)}/dryer`, { method: "POST",
+          json: { action, chamber: d.dryerChamber.value, material: d.dryerMat.value } });
+        toast(t("Befehl an den Trockner gesendet"), "ok");
+      } catch (e) { toast(e.message, "bad"); }
+      btn.disabled = false;
+    };
+    d.dryerChamber = el("select", { "aria-label": t("Kammer") },
+      el("option", { value: "AB" }, t("Beide Kammern")), el("option", { value: "A" }, t("Kammer {0}", "A")), el("option", { value: "B" }, t("Kammer {0}", "B")));
+    d.dryerMat = el("select", { "aria-label": t("Material") }, ...dr.materials.map((m) => el("option", { value: m }, m)));
+    const start = el("button", { class: "btn", onclick: (e) => run("start", e.currentTarget) }, icon(ICONS.play), t("Trocknen"));
+    const pause = el("button", { class: "btn", onclick: (e) => run("pause", e.currentTarget) }, icon(ICONS.pause), t("Pause"));
+    const stop = el("button", { class: "btn danger", onclick: (e) => run("stop", e.currentTarget) }, icon(ICONS.stop), t("Stopp"));
+    d.dryerBtns = [start, pause, stop];
+    d.dryerBox.append(el("div", { class: "dryer-ctl" }, d.dryerChamber, d.dryerMat, start, pause, stop),
+      el("p", { class: "note" }, t("Temperatur und Dauer kommen aus der Material-Vorlage von OpenCreator. Weiter nach einer Pause: neu starten.")));
+  }
+  for (const b of d.dryerBtns) b.disabled = !dr.connected || !p.online;
 }
 
 function buildSlots(box, p) {
@@ -1267,6 +1309,7 @@ async function loadHistory() {
   const done = jobs.filter((j) => j.status !== "running");
   const ok = done.filter((j) => j.status === "finished").length;
   const failed = done.filter((j) => j.status === "failed").length;
+  const cancelled = done.filter((j) => j.status === "cancelled").length;
   const total = done.reduce((s, j) => s + (j.duration_s || 0), 0);
   const grams = done.reduce((s, j) => s + (j.filament_g || 0), 0);
   const money = done.reduce((s, j) => s + (j.cost || 0), 0);
@@ -1275,7 +1318,7 @@ async function loadHistory() {
   stats.innerHTML = "";
   const stat = (v, l, icon) => el("div", { class: "stat" }, icon ? el("i", { "aria-hidden": "true" }, icon) : "", el("b", {}, v), el("span", {}, l));
   stats.append(stat(done.length, t("Drucke"), sym("printer")), stat(done.length ? `${Math.round((ok / done.length) * 100)} %` : "–", t("erfolgreich"), sym("check")),
-    stat(failed, t("fehlgeschlagen"), sym("close")), stat(fmtDuration(total), t("Druckzeit"), sym("clock")),
+    stat(failed, t("fehlgeschlagen"), sym("close")), stat(cancelled, t("abgebrochen"), sym("stop")), stat(fmtDuration(total), t("Druckzeit"), sym("clock")),
     stat(grams >= 1000 ? `${(grams / 1000).toFixed(2)} kg` : `${Math.round(grams)} g`, t("Filament"), sym("spool")),
     ...(money ? [stat(fmtCost(money), t("Filamentkosten"), sym("coins"))] : []),
     ...(power ? [stat(fmtCost(power), t("Stromkosten"), sym("bolt"))] : []));
@@ -1300,7 +1343,7 @@ async function loadHistory() {
     list.append(el("div", { class: `job${jp ? ` brand-${brandOf(jp)}` : ""}` },
       thumb,
       el("div", {},
-        el("div", { class: "title", title: j.filename || "" }, j.filename || t("Unbekannte Datei")),
+        el("div", { class: "title", title: j.filename || "" }, fileLabel(j.filename) || t("Unbekannte Datei")),
         el("div", { class: "sub" }, [`${j.printer_name}`, fmtDate(j.started_at),
           j.status === "running" ? t("läuft seit ") + fmtDuration(Date.now() / 1000 - j.started_at) : fmtDuration(j.duration_s),
           fmtFilament(j.filament_g, j.filament_m, j.cost), fmtEnergy(j.energy_kwh, j.energy_cost)].filter(Boolean).join(" · ")),
@@ -1434,12 +1477,13 @@ let settingsTab = (() => {
 })();
 // printer brands with their colour (same everywhere: Bambu green, Klipper white/grey, Creality blue, others violet)
 const PRINTER_BRANDS = [["bambu", "Bambu Lab"], ["moonraker", "Klipper / Moonraker"], ["creality", "Creality"], ["elegoo", "Elegoo"]];
-const EXPERIMENTAL_BRANDS = ["creality", "elegoo"];
+const EXPERIMENTAL_BRANDS = [];
 // models confirmed by us or by users (same list as in the README)
 const TESTED_PRINTERS = {
   bambu: ["X1C", "P1S", "P2S"],
   moonraker: ["Snapmaker U1", "Qidi Q2", "Elegoo Centauri Carbon (nur COSMOS-Firmware, nicht Original-Firmware)"],
   creality: ["K1C"],
+  elegoo: ["Centauri Carbon 2"],
 };
 const brandOf = (p) => (PRINTER_BRANDS.some(([k]) => k === p?.type) ? p.type : "other");
 
@@ -1969,7 +2013,7 @@ function timelapseSection() {
         const src = `api/history/${v.id}/timelapse.mp4`;
         return el("div", { class: "tl-video" },
           el("div", { class: "tl-video-text" },
-            el("b", { title: v.filename || "" }, v.filename || t("Unbekannte Datei")),
+            el("b", { title: v.filename || "" }, fileLabel(v.filename) || t("Unbekannte Datei")),
             el("span", { class: "note" }, [v.printer_name, fmtDate(v.started_at), size(v.size)].filter(Boolean).join(" · "))),
           el("button", { class: "icon-btn", title: t("Zeitraffer ansehen"), "aria-label": t("Zeitraffer ansehen"),
             onclick: () => openVideoOverlay(src, v.filename || "", v.id, () => { loadList(); check(); }) }, "▶"),
@@ -2169,7 +2213,7 @@ function amsSensorFields(p) {
 }
 
 const openMore = new WeakSet();  // printers whose "more options" are unfolded (kept while the settings are redrawn)
-const PRINTER_TYPE_NAMES = { bambu: "Bambu Lab (LAN)", moonraker: "Klipper / Moonraker", creality: "Creality (experimentell)", elegoo: "Elegoo Centauri Carbon 2 (experimentell)" };
+const PRINTER_TYPE_NAMES = { bambu: "Bambu Lab (LAN)", moonraker: "Klipper / Moonraker", creality: "Creality", elegoo: "Elegoo Centauri Carbon 2" };
 
 function printerItem(p) {
   const remove = el("button", { class: "btn danger", onclick: () => {
@@ -2293,7 +2337,7 @@ function printerItem(p) {
         field(t("Name"), p, "name"),
         field(t("IP-Adresse"), p, "host", { placeholder: "192.168.1.42" }),
         webUrlField(p, false)],
-        t("Experimentell: für Creality-Drucker mit der normalen Firmware (K1-Serie, ohne Root). Mit Root und Moonraker besser „Klipper / Moonraker“ wählen. Dateien senden geht noch nicht.")),
+        t("Für Creality-Drucker mit der normalen Firmware (K1-Serie, ohne Root). Mit Root und Moonraker besser „Klipper / Moonraker“ wählen. Dateien senden geht noch nicht.")),
       group(t("Kamera"), [cameraChoice(t("Automatisch (eingebaute Kamera)")), ...printerOrient(p)]),
       more(t("Steckdose, Zeitraffer, Wartung"), powerGroup(), timelapseGroup(), maintGroup()));
   } else if (p.type === "elegoo") {
@@ -2308,7 +2352,7 @@ function printerItem(p) {
     item.append(
       group(t("Verbindung"), conn, viaHa
         ? t("Die Daten kommen von der Elegoo-Integration in Home Assistant (braucht keine eigene Verbindung zum Drucker). Pause, Weiter, Stopp und Licht laufen über deren Knöpfe.")
-        : t("Experimentell: Elegoo Centauri Carbon 2 mit der normalen Firmware. Am Drucker muss der LAN-Modus (LAN Only) eingeschaltet sein. Weiter, Pause, Stopp und Licht gehen, Dateien senden noch nicht. CANVAS meldet Material und Farbe, aber keinen Füllstand.")),
+        : t("Elegoo Centauri Carbon 2 mit der normalen Firmware. Am Drucker muss der LAN-Modus (LAN Only) eingeschaltet sein. Weiter, Pause, Stopp und Licht gehen, Dateien senden noch nicht. CANVAS meldet Material und Farbe, aber keinen Füllstand.")),
       group(t("Kamera"), [cameraChoice(viaHa ? t("Automatisch (Kamera der Elegoo-Integration)") : t("Automatisch (eingebaute Kamera)")), ...printerOrient(p)]),
       more(t("Steckdose, Zeitraffer, Wartung"), powerGroup(), timelapseGroup(), maintGroup()));
   } else {
@@ -2513,6 +2557,7 @@ function openDetail(pid) {
           el("div", { class: "progress-row" }, d.progress, d.pct = el("span", { class: "pct" })), d.stats, d.alerts),
         el("section", { class: "detail-sec" }, d.tempsHead = el("h4", {}, t("Temperaturen")), d.tiles),
         d.filsSec = section(t("Filament"), d.slots),
+        d.dryerSec = section(el("span", {}, t("Filamenttrockner"), " ", el("span", { class: "tag" }, t("experimentell"))), d.dryerBox = el("div")),
         section(t("Steuerung"), d.actions),
         d.maintSec = foldSec(t("Wartung"), d.maintSum = el("span", { class: "note" }), d.maint = el("div", { class: "maint-list" })),
         foldSec(t("Letzte Drucke"), d.jobsSum = el("span", { class: "note" }), d.jobs),
@@ -2548,8 +2593,9 @@ function renderDetail() {
   if (!p) { closeDetail(); return; }
   d.title.textContent = p.name;
   updateCard(d, p);
-  d.filsSec.hidden = !p.filaments.length;
+  d.filsSec.hidden = !p.filaments.length && !p.dryer;
   buildSlots(d.slots, p);
+  dryerControls(d, p);
   // progress in % and the time values as tiles
   const hasProg = p.progress !== null && p.progress !== undefined;
   d.pct.textContent = hasProg ? `${Math.round(p.progress)} %` : "";
@@ -2659,7 +2705,7 @@ async function loadDetailJobs() {
   d.jobs.replaceChildren(...(done.length ? done.map((j) => el("div", { class: "mini-job" },
     j.snapshot ? el("img", { src: `api/history/${j.id}/snapshot.jpg`, alt: "", loading: "lazy",
       onclick: () => openImageOverlay(`api/history/${j.id}/snapshot.jpg`, j.filename || "") }) : el("div", { class: "noimg" }),
-    el("div", {}, el("div", { class: "title", title: j.filename || "" }, j.filename || t("Unbekannt")),
+    el("div", {}, el("div", { class: "title", title: j.filename || "" }, fileLabel(j.filename) || t("Unbekannt")),
       el("div", { class: "sub" }, `${fmtDate(j.started_at)} · ${fmtDuration(j.duration_s)}`)),
     el("span", { class: `badge ${j.status}` }, STATE_LABEL[j.status] || j.status)))
     : [el("div", { class: "note" }, t("Noch keine Drucke"))]));
