@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 
 from . import config as config_store
-from . import auth, backup, costs, filament, ha, history, i18n, maintenance, notify, spoolman, timelapse, uploads
+from . import auth, backup, costs, filament, ha, ha_api, history, i18n, maintenance, notify, spoolman, timelapse, uploads
 from .camera import clean_orient
 from .i18n import t
 from .manager import Manager
@@ -77,6 +77,8 @@ def _page(name: str) -> Response:
 async def lifespan(app):
     uploads.cleanup()
     await manager.start()
+    ha_api.token(manager.cfg)  # the key of the Home Assistant integration exists from the start
+    asyncio.create_task(ha_api.announce(manager.cfg))
     yield
     await manager.shutdown()
 
@@ -99,6 +101,9 @@ async def _authorized(headers, cookies, client_host) -> bool:
     # The ingress proxy of Home Assistant connects from this fixed address; the
     # address is the real TCP peer (uvicorn runs without proxy headers).
     if not stored or client_host == INGRESS_IP:
+        return True
+    # the 3D-PrintDash integration in Home Assistant uses its own key
+    if ha_api.check(manager.cfg, headers.get("authorization", "")):
         return True
     if auth.check_token(cookies.get(auth.COOKIE, ""), stored):
         return True
@@ -206,6 +211,37 @@ async def get_state(request: Request):
     # test build (environment PRINTDASH_TEST=1): orange bar in the interface
     st["test_build"] = bool(os.environ.get("PRINTDASH_TEST"))
     return st
+
+
+# -- Home Assistant integration ------------------------------------------------------
+def _inventory_summary() -> dict:
+    data = filament.load()
+    low_g = float((manager.cfg.get("filament") or {}).get("low_warn_g") or 0)
+    items = data.get("items") or []
+    spools = sum(int(i.get("count") or 0) for i in items)
+    low = sum(1 for i in items if low_g and i.get("condition") == "angefangen" and i.get("remaining_g") is not None
+              and float(i["remaining_g"]) < low_g and int(i.get("count") or 0) > 0)
+    grams = sum(int(i.get("count") or 0) * float((i.get("remaining_g") if i.get("condition") == "angefangen"
+                and i.get("remaining_g") is not None else i.get("spool_g")) or 0) for i in items)
+    return {"spools": spools, "low": low, "kg": round(grams / 1000, 2)}
+
+
+@app.get("/api/ha/v1/summary")
+async def ha_summary():
+    """Everything the Home Assistant integration needs, in one stable answer."""
+    inventory = await asyncio.to_thread(_inventory_summary)
+    return ha_api.summary(manager.state(), APP_VERSION, inventory, ha_api.instance(manager.cfg))
+
+
+@app.get("/api/ha/v1/token")
+async def ha_token():
+    return {"token": ha_api.token(manager.cfg)}
+
+
+@app.post("/api/ha/v1/token")
+async def ha_token_renew():
+    """New key: the integration has to be set up again (old key no longer works)."""
+    return {"token": ha_api.renew(manager.cfg)}
 
 
 @app.post("/api/printers/{pid}/command")
@@ -732,7 +768,9 @@ async def ha_climate():
 # -- settings ------------------------------------------------------------------
 @app.get("/api/config")
 async def get_config():
-    return config_store.masked(manager.cfg)
+    out = config_store.masked(manager.cfg)
+    out.pop("ha_api", None)  # the key of the integration is only shown on request (/api/ha/v1/token)
+    return out
 
 
 @app.put("/api/config")
@@ -741,6 +779,10 @@ async def put_config(body: dict, request: Request):
         if p.get("type") not in ("bambu", "moonraker", "creality", "elegoo"):
             raise HTTPException(400, t("Unbekannter Druckertyp"))
     new_cfg = config_store.unmask(body, manager.cfg)
+    if manager.cfg.get("ha_api"):  # never changed from the settings page
+        new_cfg["ha_api"] = manager.cfg["ha_api"]
+    else:
+        new_cfg.pop("ha_api", None)
     new_cfg.setdefault("ui", {})
     if new_cfg["ui"].get("language") not in ("", None, *i18n.LANGUAGES):
         new_cfg["ui"]["language"] = ""

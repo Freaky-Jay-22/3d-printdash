@@ -781,4 +781,12 @@ Object.assign(I18N.en, {
   "Automatisch (wenn nur ein Drucker)": "Automatic (if there is only one printer)",
   "Drucker in Home Assistant": "Printer in Home Assistant",
   "Keine Elegoo-Integration gefunden. Ist sie in Home Assistant eingerichtet?": "No Elegoo integration found. Is it set up in Home Assistant?",
+  "Anzeigen": "Show",
+  "Kopieren": "Copy",
+  "Kopiert": "Copied",
+  "Neuen Schlüssel erzeugen? Die Integration in Home Assistant muss danach neu eingerichtet werden.": "Create a new key? The integration in Home Assistant then has to be set up again.",
+  "Neuer Schlüssel erzeugt": "New key created",
+  "Neuer Schlüssel": "New key",
+  "Home-Assistant-Integration": "Home Assistant integration",
+  "Schlüssel für die 3D-PrintDash-Integration in Home Assistant. Unter Home Assistant OS wird 3D-PrintDash automatisch erkannt. Sonst in der Integration die Adresse von 3D-PrintDash und diesen Schlüssel eintragen.": "Key for the 3D-PrintDash integration in Home Assistant. On Home Assistant OS, 3D-PrintDash is found automatically. Otherwise enter the address of 3D-PrintDash and this key in the integration.",
 });

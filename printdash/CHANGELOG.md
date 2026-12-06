@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.0
+
+**English**
+- New: **Home Assistant integration** (separate repository *3d-printdash-ha-integration*) – your printers as devices and entities for automations, plus four dashboard cards (printer, filament, printer list, farm); on Home Assistant OS it is found automatically
+- New: Settings → About → key for the integration (for Docker or another computer)
+- Improved: README with a table of tested printers
+
+**Deutsch**
+- Neu: **Home-Assistant-Integration** (eigenes Repository *3d-printdash-ha-integration*) – deine Drucker als Geräte und Entitäten für Automationen, dazu vier Dashboard-Karten (Drucker, Filament, Druckerliste, Farm); unter Home Assistant OS wird sie automatisch gefunden
+- Neu: Einstellungen → Über → Schlüssel für die Integration (für Docker oder einen anderen Rechner)
+- Verbessert: README mit einer Tabelle der getesteten Drucker
+
 ## 0.3.19
 
 **English**

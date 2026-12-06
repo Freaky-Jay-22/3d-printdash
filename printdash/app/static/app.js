@@ -1628,7 +1628,7 @@ function renderSettings() {
   put("filament", "Filament & Preise");
   put("general", "Allgemein", "Raumklima", "Datensicherung");
   for (const s of root.children) panes.general.append(s);  // anything not sorted yet stays visible
-  panes.about.append(aboutSection());
+  panes.about.append(aboutSection(), haIntegrationSection());
 
   outer.append(el("div", { class: "savebar" },
     el("button", { class: "btn primary", onclick: () => saveSettings(true) }, t("Speichern")),
@@ -1661,6 +1661,29 @@ function aboutSection() {
       link(`${REPO_URL}/issues`, t("Problem melden"), t("Fehler oder Wunsch auf GitHub melden")),
       link(`${REPO_URL}/blob/main/printdash/CHANGELOG.md`, t("Änderungen"), t("Was in welcher Version neu ist"))),
     lastState?.test_build ? testBannerSwitch() : null);
+}
+
+/* key for the 3D-PrintDash integration in Home Assistant: on Home Assistant OS it is found
+   automatically; otherwise (Docker, other computer) enter address and this key */
+function haIntegrationSection() {
+  const out = el("code", { class: "ha-key" }, "••••••••••••••••");
+  let key = "";
+  const load = async () => { if (!key) key = (await api("api/ha/v1/token")).token; return key; };
+  const show = el("button", { class: "btn", type: "button", onclick: async () => {
+    try { out.textContent = await load(); } catch (e) { toast(e.message, "bad"); }
+  } }, t("Anzeigen"));
+  const copy = el("button", { class: "btn", type: "button", onclick: async () => {
+    try { await navigator.clipboard.writeText(await load()); toast(t("Kopiert"), "ok"); } catch (e) { toast(e.message, "bad"); }
+  } }, t("Kopieren"));
+  const renew = el("button", { class: "btn danger", type: "button", onclick: async () => {
+    if (!confirm(t("Neuen Schlüssel erzeugen? Die Integration in Home Assistant muss danach neu eingerichtet werden."))) return;
+    try { key = (await api("api/ha/v1/token", { method: "POST" })).token; out.textContent = key; toast(t("Neuer Schlüssel erzeugt"), "ok"); }
+    catch (e) { toast(e.message, "bad"); }
+  } }, t("Neuer Schlüssel"));
+  return el("div", { class: "settings-section" },
+    el("h3", {}, t("Home-Assistant-Integration")),
+    el("p", { class: "hint" }, t("Schlüssel für die 3D-PrintDash-Integration in Home Assistant. Unter Home Assistant OS wird 3D-PrintDash automatisch erkannt. Sonst in der Integration die Adresse von 3D-PrintDash und diesen Schlüssel eintragen.")),
+    el("div", { class: "inline-row" }, out, show, copy, renew));
 }
 
 // test build only: switch for the orange bar (stored in this browser)

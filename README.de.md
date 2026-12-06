@@ -47,6 +47,7 @@ Klipper-Drucker, eine Tabelle oder Notizen fürs Filament und Home Assistant fü
 - **Design**: hell oder dunkel, Akzentfarbe nach Wahl, Markenfarben pro Drucker, auch fürs Handy
 - **Raumklima** (optional): Temperatur, Luftfeuchtigkeit, Luftqualität und Sensor-Batterie deines Druckraums
 - **Systemauslastung** des Home-Assistant-Rechners (CPU, RAM, Speicher, Temperaturen) unten in der Übersicht
+- **Home-Assistant-Integration** (optional, [eigenes Repository](https://github.com/Freaky-Jay-22/3d-printdash-ha-integration)): deine Drucker als Entitäten und vier Dashboard-Karten
 - **Deutsch und Englisch**, Währung frei wählbar
 
 ## Screenshots
@@ -101,8 +102,21 @@ Klipper-Drucker, eine Tabelle oder Notizen fürs Filament und Home Assistant fü
 | **Creality K1-Serie** | Websocket | Normale Firmware, ohne Root. Status, Temperaturen, Kamera (auch WebRTC oder über Home Assistant), Pause/Stopp, Licht und Historie. Noch kein Datei-Upload. Gerootet mit Moonraker: «Klipper» wählen. |
 | **Elegoo Centauri Carbon 2** | LAN (MQTT) oder Home Assistant | Normale Firmware im LAN-Modus oder über die Elegoo-Integration in Home Assistant. Status, Temperaturen, Kamera, CANVAS, Pause/Weiter/Stopp und Licht. Noch kein Datei-Upload. |
 
-Getestet ist 3D-PrintDash bisher mit Bambu Lab X1C und P1S, einem Snapmaker U1 und (von Nutzern) einem Bambu Lab P2S, einem Qidi Q2, einer Elegoo Centauri Carbon mit COSMOS-Firmware, einem Creality K1C und einer Elegoo Centauri Carbon 2.
-Rückmeldungen zu anderen Modellen sind willkommen.
+**Getestete Drucker**
+
+| Drucker | Firmware / Verbindung | Getestet von |
+|---|---|---|
+| Bambu Lab X1C | Original, LAN | mir |
+| Bambu Lab P1S | Original, LAN | mir |
+| Bambu Lab P2S | Original, LAN | einem Nutzer |
+| Snapmaker U1 | Klipper | mir |
+| Qidi Q2 | Klipper (mit Qidi Box) | einem Nutzer |
+| Elegoo Centauri Carbon | COSMOS-Firmware (Klipper) | einem Nutzer |
+| Elegoo Centauri Carbon 2 | Original, LAN oder Home Assistant | einem Nutzer |
+| Creality K1C | Original, ohne Root | einem Nutzer |
+| Flashforge Creator 5 Pro | OpenCreator-Firmware (Klipper, AFC) | einem Nutzer |
+
+Andere Modelle mit derselben Verbindung laufen meist auch. Rückmeldungen sind willkommen.
 
 ## Installation
 
@@ -465,6 +479,14 @@ z. B. von einem Luftqualitäts-Sensor, der schon in Home Assistant ist. Einricht
 | Batterie | – | unter 20 % |
 
 Alle Grenzwerte lassen sich unter **Grenzwerte** ändern. Mehrere Räume sind möglich.
+
+## Home-Assistant-Integration und Karten
+
+Optional: Die [3D-PrintDash-Integration](https://github.com/Freaky-Jay-22/3d-printdash-ha-integration) bringt deine Drucker als Geräte und Entitäten in Home Assistant
+(Status, Fortschritt, Temperaturen, Filament, Kameras, Knöpfe, Ereignis «Druck» für Automationen) und liefert
+vier Dashboard-Karten: **Drucker**, **Filament**, **Druckerliste** und **Farm**. Installation über den Marketplace.
+Unter Home Assistant OS wird sie automatisch gefunden. Für Docker oder einen anderen Rechner den Schlüssel aus
+**Einstellungen → Über → Home-Assistant-Integration** eintragen.
 
 ## Benachrichtigungen
 

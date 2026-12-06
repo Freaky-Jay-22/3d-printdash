@@ -46,6 +46,7 @@ for the Klipper printer, a spreadsheet or notes for your filament, and Home Assi
 - **Design**: light or dark, accent colour of your choice, brand colours per printer, works on the phone
 - **Room climate** (optional): temperature, humidity, air quality and sensor battery of your print room
 - **System load** of the Home Assistant machine (CPU, RAM, storage, temperatures) at the bottom of the overview
+- **Home Assistant integration** (optional, [separate repository](https://github.com/Freaky-Jay-22/3d-printdash-ha-integration)): your printers as entities and four dashboard cards
 - **English and German**, any currency
 
 ## Screenshots
@@ -100,8 +101,21 @@ for the Klipper printer, a spreadsheet or notes for your filament, and Home Assi
 | **Creality K1 series** | Websocket | Stock firmware, no root needed. Status, temperatures, camera (also WebRTC or via Home Assistant), pause/stop, light and history. No file upload yet. Rooted with Moonraker: use "Klipper". |
 | **Elegoo Centauri Carbon 2** | LAN (MQTT) or Home Assistant | Stock firmware in LAN-only mode, or through the Elegoo integration in Home Assistant. Status, temperatures, camera, CANVAS, pause/resume/stop and light. No file upload yet. |
 
-So far 3D-PrintDash has been tested with Bambu Lab X1C and P1S, a Snapmaker U1 and (by users) a Bambu Lab P2S, a Qidi Q2, an Elegoo Centauri Carbon with COSMOS firmware, a Creality K1C and an Elegoo Centauri Carbon 2.
-Feedback about other models is welcome.
+**Tested printers**
+
+| Printer | Firmware / connection | Tested by |
+|---|---|---|
+| Bambu Lab X1C | Stock, LAN | me |
+| Bambu Lab P1S | Stock, LAN | me |
+| Bambu Lab P2S | Stock, LAN | a user |
+| Snapmaker U1 | Klipper | me |
+| Qidi Q2 | Klipper (with Qidi Box) | a user |
+| Elegoo Centauri Carbon | COSMOS firmware (Klipper) | a user |
+| Elegoo Centauri Carbon 2 | Stock, LAN or Home Assistant | a user |
+| Creality K1C | Stock, no root | a user |
+| Flashforge Creator 5 Pro | OpenCreator firmware (Klipper, AFC) | a user |
+
+Other models with the same connection usually work too. Feedback is welcome.
 
 ## Installation
 
@@ -454,6 +468,14 @@ e.g. from an air quality sensor that is already in Home Assistant. Set it up und
 | Battery | – | below 20 % |
 
 You can change all limits under **Limits**. Several rooms are possible.
+
+## Home Assistant integration and cards
+
+Optional: the [3D-PrintDash integration](https://github.com/Freaky-Jay-22/3d-printdash-ha-integration) brings your printers into Home Assistant as devices and
+entities (status, progress, temperatures, filament, cameras, buttons, print event for automations) and adds
+four dashboard cards: **Printer**, **Filament**, **Printer list** and **Farm**. Install it from the Marketplace.
+On Home Assistant OS it is found automatically. For Docker or another computer, enter the key from
+**Settings → About → Home Assistant integration**.
 
 ## Notifications
 
