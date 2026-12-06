@@ -1,6 +1,6 @@
 # Home Assistant app (add-on) definition
 name: 3D-PrintDash
-version: "0.3.19"
+version: "0.4.0"
 slug: printdash
 description: Local dashboard for your 3D printers (Bambu Lab, Klipper/Moonraker, Creality)
 url: https://github.com/Freaky-Jay-22/3d-printdash
@@ -25,6 +25,10 @@ ports:
 ports_description:
   8090/tcp: Direct access in a browser (off by default; set a password in 3D-PrintDash when you enable it)
 homeassistant_api: true
+# announces 3D-PrintDash to Home Assistant for the 3D-PrintDash integration (discovery)
+hassio_api: true
+discovery:
+  - printdash
 map:
   - media:rw
   - share:rw
