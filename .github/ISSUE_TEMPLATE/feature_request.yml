@@ -1,0 +1,25 @@
+name: Feature request
+description: Suggest an idea or a change
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the idea! I read every request and decide what comes next.
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: What should 3D-PrintDash do?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why?
+      description: What problem does it solve for you?
+  - type: input
+    id: printer
+    attributes:
+      label: Printer
+      description: Optional. Only if the idea is about a specific printer.
