@@ -1,0 +1,49 @@
+name: Printer report
+description: Tell me if your printer works or is not supported yet
+labels: ["printer"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Works great, works partly or does not work at all – every report helps.
+        Please remove serial numbers, IP addresses and access codes.
+  - type: input
+    id: printer
+    attributes:
+      label: Printer
+      description: Brand and model
+      placeholder: "Creality K1 Max"
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: Firmware / connection
+      description: e.g. stock, Klipper, rooted, LAN only, developer mode
+    validations:
+      required: true
+  - type: input
+    id: extras
+    attributes:
+      label: Add-ons
+      description: Optional. AMS, CFS, AFC, toolchanger …
+  - type: dropdown
+    id: status
+    attributes:
+      label: Does it work?
+      options:
+        - Yes, everything works
+        - Partly
+        - No / not supported yet
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 3D-PrintDash version
+      placeholder: "0.4.1"
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: What works, what is missing? Screenshots are welcome.
