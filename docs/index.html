@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3D-PrintDash – local dashboard for 3D printers in Home Assistant</title>
+<meta name="description" content="3D-PrintDash is a free, open-source and fully local dashboard for Bambu Lab, Klipper, Creality and Elegoo printers. Runs as a Home Assistant app or in Docker, with filament manager, cameras, history and Home Assistant cards.">
+<link rel="canonical" href="https://freaky-jay-22.github.io/3d-printdash/">
+<link rel="icon" href="icon.png">
+<meta property="og:title" content="3D-PrintDash – local dashboard for 3D printers in Home Assistant">
+<meta property="og:description" content="Open source, fully local: all your Bambu Lab and Klipper printers, cameras and filament in one dashboard.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://freaky-jay-22.github.io/3d-printdash/">
+<meta property="og:image" content="https://freaky-jay-22.github.io/3d-printdash/screenshots/overview.jpg">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "3D-PrintDash",
+  "alternateName": "3D-PrintDash for Home Assistant",
+  "applicationCategory": "UtilitiesApplication",
+  "operatingSystem": "Home Assistant OS, Docker",
+  "description": "Free, open-source and fully local dashboard for 3D printers (Bambu Lab, Klipper/Moonraker, Creality, Elegoo) that runs as a Home Assistant app or in Docker.",
+  "url": "https://freaky-jay-22.github.io/3d-printdash/",
+  "codeRepository": "https://github.com/Freaky-Jay-22/3d-printdash",
+  "license": "https://opensource.org/licenses/MIT",
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+  "sameAs": [
+    "https://github.com/Freaky-Jay-22/3d-printdash",
+    "https://github.com/Freaky-Jay-22/3d-printdash-ha-integration"
+  ]
+}
+</script>
+<style>
+  :root { --bg: #0f1216; --panel: #171b21; --line: #262c35; --text: #e6e9ee; --muted: #9aa3ae; --accent: #2d9cdb; --accent2: #6fd0ff; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  a { color: var(--accent2); }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 20px; }
+  header { padding: 56px 0 28px; }
+  .brand { display: flex; align-items: center; gap: 14px; }
+  .brand img { height: 56px; }
+  h1 { font-size: clamp(28px, 5vw, 44px); line-height: 1.15; margin: 22px 0 12px; letter-spacing: -.01em; }
+  .lead { font-size: 18px; color: var(--muted); max-width: 720px; margin: 0; }
+  .btns { display: flex; flex-wrap: wrap; gap: 10px; margin: 26px 0 0; }
+  .btn { display: inline-block; padding: 11px 18px; border-radius: 10px; text-decoration: none; font-weight: 600; border: 1px solid var(--line); color: var(--text); background: var(--panel); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .note { margin: 28px 0 0; padding: 12px 16px; border-left: 3px solid var(--accent); background: var(--panel); border-radius: 0 8px 8px 0; color: var(--muted); font-size: 14.5px; }
+  .shot { margin: 34px 0 0; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); }
+  .shot img { display: block; width: 100%; height: auto; }
+  section { padding: 44px 0 0; }
+  h2 { font-size: 26px; margin: 0 0 16px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+  .card h3 { margin: 0 0 6px; font-size: 16.5px; }
+  .card p { margin: 0; color: var(--muted); font-size: 14.5px; }
+  .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+  figure { margin: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  figure img { display: block; width: 100%; height: 210px; object-fit: cover; object-position: top; }
+  figcaption { padding: 9px 13px; font-size: 14px; color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; }
+  ol { padding-left: 20px; } ol li { margin: 4px 0; }
+  code { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; font-size: 14px; }
+  footer { padding: 48px 0 40px; color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand"><img src="logo.png" alt="3D-PrintDash"></div>
+    <h1>One local dashboard for all your 3D printers – right inside Home Assistant</h1>
+    <p class="lead">3D-PrintDash shows your Bambu Lab, Klipper, Creality and Elegoo printers side by side, with cameras,
+      progress, filament and history. It runs as a Home Assistant app or in Docker, talks to the printers directly on
+      your network and needs no cloud. Free and open source (MIT).</p>
+    <div class="btns">
+      <a class="btn primary" href="https://github.com/Freaky-Jay-22/3d-printdash">Get it on GitHub</a>
+      <a class="btn" href="https://github.com/Freaky-Jay-22/3d-printdash-ha-integration">Home Assistant integration &amp; cards</a>
+      <a class="btn" href="https://discord.gg/kBZ86GXGEA">Discord</a>
+    </div>
+    <p class="note">3D-PrintDash is an independent open-source project for Home Assistant. It is <strong>not related to
+      3dprintdash.com</strong> (a 3D printing service) – that is a different product. The project lives only on
+      <a href="https://github.com/Freaky-Jay-22/3d-printdash">GitHub</a>.</p>
+    <div class="shot"><img src="screenshots/overview.jpg" alt="3D-PrintDash overview with several printers" width="1600" height="900"></div>
+  </header>
+
+  <section>
+    <h2>What it does</h2>
+    <div class="grid">
+      <div class="card"><h3>All printers in one view</h3><p>Bambu Lab and Klipper printers side by side: camera, status, progress, time left, finish time, temperatures and loaded filament. Compact, detailed or farm view.</p></div>
+      <div class="card"><h3>Filament manager built in</h3><p>Know which spool is where and how much is left. Detects loaded spools (AMS, Qidi Box, AFC), tracks usage, warns when stock is low, optional Spoolman link.</p></div>
+      <div class="card"><h3>Cameras</h3><p>Printer cameras plus any RTSP/MJPEG camera, assigned to a printer. Detail view with four layouts and full screen. Optional timelapse per print.</p></div>
+      <div class="card"><h3>Control and printing</h3><p>Pause, resume, stop, light. Upload and start files, for Bambu printers with plate selection and AMS mapping.</p></div>
+      <div class="card"><h3>History and costs</h3><p>Every print with final image, duration, filament and electricity cost. Statistics per month, printer and material, CSV export.</p></div>
+      <div class="card"><h3>Made for Home Assistant</h3><p>Opens in the sidebar, notifications with camera image, smart plugs with auto switch-off, room climate. Optional integration with entities and four dashboard cards.</p></div>
+      <div class="card"><h3>Fully local</h3><p>No cloud account, no telemetry. Your data stays on your network.</p></div>
+      <div class="card"><h3>Works on the phone</h3><p>Light or dark design, accent colour of your choice, English and German, any currency.</p></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Screenshots</h2>
+    <div class="gallery">
+      <figure><img src="screenshots/detail.jpg" alt="Printer detail view" loading="lazy"><figcaption>Printer details</figcaption></figure>
+      <figure><img src="screenshots/filament.png" alt="Filament manager" loading="lazy"><figcaption>Filament manager</figcaption></figure>
+      <figure><img src="screenshots/history.png" alt="Print history" loading="lazy"><figcaption>History and statistics</figcaption></figure>
+      <figure><img src="screenshots/cameras.jpg" alt="Camera view" loading="lazy"><figcaption>All cameras</figcaption></figure>
+      <figure><img src="screenshots/overview-compact.jpg" alt="Compact overview" loading="lazy"><figcaption>Compact overview</figcaption></figure>
+      <figure><img src="screenshots/mobile.jpg" alt="Mobile view" loading="lazy"><figcaption>On the phone</figcaption></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Supported printers</h2>
+    <table>
+      <tr><th>Type</th><th>Connection</th><th>Examples</th></tr>
+      <tr><td>Bambu Lab</td><td>Local (LAN / MQTT)</td><td>X1C, P1S, P2S, X2D</td></tr>
+      <tr><td>Klipper with Moonraker</td><td>HTTP API</td><td>Snapmaker U1, Qidi Q2, Qidi Max 4, Voron, Flashforge Creator 5 Pro (OpenCreator), Elegoo Centauri Carbon (COSMOS)</td></tr>
+      <tr><td>Creality</td><td>Stock firmware, no root</td><td>K1C</td></tr>
+      <tr><td>Elegoo</td><td>Local or via Home Assistant</td><td>Centauri Carbon 2</td></tr>
+    </table>
+    <p class="lead" style="font-size:14.5px;margin-top:10px">The full list of tested printers is in the <a href="https://github.com/Freaky-Jay-22/3d-printdash#supported-printers">README</a>.</p>
+  </section>
+
+  <section>
+    <h2>Install</h2>
+    <ol>
+      <li>In Home Assistant: <strong>Settings → Apps → App store → ⋮ → Repositories</strong>, add <code>https://github.com/Freaky-Jay-22/3d-printdash</code>.</li>
+      <li>Install <strong>3D-PrintDash</strong>, start it and open it in the sidebar.</li>
+      <li>Add your printers under <strong>Settings</strong>.</li>
+    </ol>
+    <p>Docker and all details: see the <a href="https://github.com/Freaky-Jay-22/3d-printdash">README on GitHub</a> (<a href="https://github.com/Freaky-Jay-22/3d-printdash/blob/main/README.de.md">Deutsch</a>).</p>
+  </section>
+
+  <footer>
+    3D-PrintDash · open source (MIT) · <a href="https://github.com/Freaky-Jay-22/3d-printdash">GitHub</a> ·
+    <a href="https://discord.gg/kBZ86GXGEA">Discord</a><br>
+    Not affiliated with Bambu Lab, Snapmaker, Klipper, Creality, Elegoo, Qidi, Flashforge, Home Assistant or 3dprintdash.com.
+    Product names are only used to describe which devices are supported.
+  </footer>
+</div>
+</body>
+</html>
