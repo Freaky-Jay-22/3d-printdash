@@ -1,0 +1,52 @@
+name: Bug report
+description: Something does not work as expected
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Please remove serial numbers, IP addresses and access codes from logs and screenshots.
+  - type: input
+    id: version
+    attributes:
+      label: 3D-PrintDash version
+      description: Settings → Apps → 3D-PrintDash
+      placeholder: "0.4.1"
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How do you run it?
+      options:
+        - Home Assistant app
+        - Docker
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: printer
+    attributes:
+      label: Printer
+      description: Brand, model and firmware
+      placeholder: "Bambu Lab P1S, firmware 01.08"
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Settings → Apps → 3D-PrintDash → Log. Paste the lines around the error.
+      render: text
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots
+      description: Optional. Drag images here.
