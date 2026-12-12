@@ -41,6 +41,13 @@ AFC_LANE_PREFIXES = ("AFC_lane ", "AFC_stepper ")
 LIGHT_PREFIXES = ("output_pin ", "led ", "neopixel ", "dotstar ", "pca9533 ", "pca9632 ")
 
 
+def _afc_map(value) -> str:
+    """Tool a lane feeds. Some AFC versions report it as a list (['T0']) instead of a string ('T0')."""
+    if isinstance(value, (list, tuple)):
+        value = ", ".join(str(x) for x in value if x)
+    return str(value or "").strip()
+
+
 def _to_float(value):
     try:
         return round(float(value), 1)
@@ -519,7 +526,7 @@ class MoonrakerPrinter(BasePrinter):
         current = (s.get("AFC") or {}).get("current_load")
         lanes = [v for k, v in s.items() if k.startswith(AFC_LANE_PREFIXES) and isinstance(v, dict) and v.get("name")]
         lanes.sort(key=lambda v: (str(v.get("unit") or ""), _to_float(v.get("lane")) or 0, str(v.get("name"))))
-        maps = [str(v.get("map") or "") for v in lanes]
+        maps = [_afc_map(v.get("map")) for v in lanes]
         out = []
         for v, m in zip(lanes, maps):
             present = bool(v.get("load") or v.get("prep") or v.get("tool_loaded"))

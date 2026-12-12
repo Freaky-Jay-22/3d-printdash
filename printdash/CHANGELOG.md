@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.1
+
+**English**
+- Fixed: the page could freeze when switching off a printer or adding a storage location (own dialogs instead of the browser's)
+- Fixed: AFC lane names shown as ['T0']
+- New tested printers: Bambu Lab X2D, Qidi Max 4, Formbot Troodon 2 Pro (Voron 350)
+
+**Deutsch**
+- Behoben: Die Seite konnte beim Ausschalten eines Druckers oder beim Anlegen eines Lagerorts einfrieren (eigene Fenster statt der des Browsers)
+- Behoben: AFC-Fachnamen wurden als ['T0'] angezeigt
+- Neu getestete Drucker: Bambu Lab X2D, Qidi Max 4, Formbot Troodon 2 Pro (Voron 350)
+
 ## 0.4.0
 
 **English**

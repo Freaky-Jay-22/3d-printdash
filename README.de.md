@@ -13,6 +13,9 @@ Home-Assistant-Integrationen.
 > 3D-PrintDash ist ein unabhängiges Open-Source-Projekt und steht in keiner Verbindung zu Bambu Lab,
 > Snapmaker, Klipper oder Home Assistant. Produktnamen werden nur verwendet, um zu beschreiben,
 > welche Geräte unterstützt werden.
+>
+> Nicht zu verwechseln mit *3dprintdash.com* (ein 3D-Druck-Service) – das ist ein anderes Produkt.
+> Dieses Projekt gibt es nur hier auf GitHub: https://github.com/Freaky-Jay-22/3d-printdash
 
 ## Warum 3D-PrintDash?
 
@@ -109,8 +112,11 @@ Klipper-Drucker, eine Tabelle oder Notizen fürs Filament und Home Assistant fü
 | Bambu Lab X1C | Original, LAN | mir |
 | Bambu Lab P1S | Original, LAN | mir |
 | Bambu Lab P2S | Original, LAN | einem Nutzer |
+| Bambu Lab X2D | Original, LAN (Entwicklermodus), AMS Pro 2 | einem Nutzer |
 | Snapmaker U1 | Klipper | mir |
 | Qidi Q2 | Klipper (mit Qidi Box) | einem Nutzer |
+| Qidi Max 4 | Klipper (Original-Firmware) | einem Nutzer |
+| Formbot Troodon 2 Pro (Voron-350-Umbau) | Klipper | einem Nutzer |
 | Elegoo Centauri Carbon | COSMOS-Firmware (Klipper) | einem Nutzer |
 | Elegoo Centauri Carbon 2 | Original, LAN oder Home Assistant | einem Nutzer |
 | Creality K1C | Original, ohne Root | einem Nutzer |

@@ -37,6 +37,32 @@ async function api(path, opts = {}) {
   return data;
 }
 
+// Own dialogs instead of the browser's confirm()/prompt()/alert(): inside the Home Assistant frame
+// those can hang on some browsers and apps, and then the whole page freezes (reported 08.12.).
+function uiDialog({ text, input = false, value = "", ok = t("OK"), cancel = true, danger = false }) {
+  return new Promise((resolve) => {
+    const field = input ? el("input", { type: "text", value, class: "ask-input" }) : null;
+    const dlg = el("dialog", { class: "ask-dialog" },
+      el("form", { method: "dialog", class: "dialog-body" },
+        el("p", { class: "ask-text" }, text),
+        field,
+        el("div", { class: "row-btns ask-btns" },
+          cancel ? el("button", { class: "btn", value: "cancel", type: "submit" }, t("Abbrechen")) : null,
+          el("button", { class: `btn ${danger ? "danger" : "primary"}`, value: "ok", type: "submit" }, ok))));
+    dlg.addEventListener("close", () => {
+      const yes = dlg.returnValue === "ok";
+      dlg.remove();
+      resolve(input ? (yes ? field.value : null) : yes);
+    });
+    document.body.append(dlg);
+    dlg.showModal();
+    if (field) { field.focus(); field.select(); }
+  });
+}
+const uiConfirm = (text, opts = {}) => uiDialog({ text, ...opts });
+const uiPrompt = (text, value = "") => uiDialog({ text, input: true, value });
+const uiAlert = (text) => uiDialog({ text, cancel: false });
+
 function toast(text, kind = "") {
   const node = el("div", { class: `toast ${kind}` }, text);
   $("#toasts").append(node);
@@ -421,7 +447,7 @@ function openVideoOverlay(src, title, jobId = null, onDeleted = null) {
   ov.hidden = false;
 }
 async function deleteTimelapse(jobId) {
-  if (!confirm(t("Dieses Zeitraffer-Video löschen? Der Eintrag in der Historie bleibt."))) return false;
+  if (!(await uiConfirm(t("Dieses Zeitraffer-Video löschen? Der Eintrag in der Historie bleibt."), { danger: true, ok: t("Löschen") }))) return false;
   try {
     await api(`api/history/${jobId}/timelapse`, { method: "DELETE" });
     toast(t("Zeitraffer gelöscht"), "ok");
@@ -1080,13 +1106,13 @@ function powerBtn(p) {
     title: p.power.error || p.power.entity,
     onclick: async (e) => {
       const btn = e.currentTarget;
-      if (on && !confirm(t("„{0}“ ausschalten?", p.name))) return;
+      if (on && !(await uiConfirm(t("„{0}“ ausschalten?", p.name), { danger: true, ok: t("Ausschalten") }))) return;
       btn.disabled = true;
       try {
         await api(`api/printers/${p.id}/power`, { method: "POST", json: { on: !on } });
       } catch (err) {
         if (err.message.includes("druckt gerade") &&
-            confirm(t("{0}.\n\nTrotzdem ausschalten?", err.message))) {
+            (await uiConfirm(t("{0}.\n\nTrotzdem ausschalten?", err.message), { danger: true, ok: t("Ausschalten") }))) {
           try { await api(`api/printers/${p.id}/power`, { method: "POST", json: { on: false, force: true } }); }
           catch (err2) { toast(err2.message, "bad"); }
         } else {
@@ -1103,8 +1129,8 @@ function actionBtn(p, action, label, path, cls = "", disabled = false) {
   return el("button", {
     class: `btn ${cls}`, disabled,
     onclick: async (e) => {
-      if (action === "stop" && !confirm(t("Druck auf „{0}“ wirklich abbrechen?", p.name))) return;
       const btn = e.currentTarget;
+      if (action === "stop" && !(await uiConfirm(t("Druck auf „{0}“ wirklich abbrechen?", p.name), { danger: true, ok: t("Stopp") }))) return;
       btn.disabled = true;
       try {
         await api(`api/printers/${p.id}/command`, { method: "POST", json: { action } });
@@ -1360,7 +1386,7 @@ async function loadHistory() {
         el("button", {
           class: "icon-btn", title: t("Eintrag löschen"), "aria-label": t("Eintrag löschen"),
           onclick: async () => {
-            if (!confirm(t("Eintrag löschen?"))) return;
+            if (!(await uiConfirm(t("Eintrag löschen?"), { danger: true, ok: t("Löschen") }))) return;
             await api(`api/history/${j.id}`, { method: "DELETE" });
             loadHistory();
           },
@@ -1480,8 +1506,8 @@ const PRINTER_BRANDS = [["bambu", "Bambu Lab"], ["moonraker", "Klipper / Moonrak
 const EXPERIMENTAL_BRANDS = [];
 // models confirmed by us or by users (same list as in the README)
 const TESTED_PRINTERS = {
-  bambu: ["X1C", "P1S", "P2S"],
-  moonraker: ["Snapmaker U1", "Qidi Q2", "Elegoo Centauri Carbon (nur COSMOS-Firmware, nicht Original-Firmware)"],
+  bambu: ["X1C", "P1S", "P2S", "X2D"],
+  moonraker: ["Snapmaker U1", "Qidi Q2", "Qidi Max 4", "Troodon 2 Pro (Voron 350)", "Elegoo Centauri Carbon (nur COSMOS-Firmware, nicht Original-Firmware)"],
   creality: ["K1C"],
   elegoo: ["Centauri Carbon 2"],
 };
@@ -1676,7 +1702,7 @@ function haIntegrationSection() {
     try { await navigator.clipboard.writeText(await load()); toast(t("Kopiert"), "ok"); } catch (e) { toast(e.message, "bad"); }
   } }, t("Kopieren"));
   const renew = el("button", { class: "btn danger", type: "button", onclick: async () => {
-    if (!confirm(t("Neuen Schlüssel erzeugen? Die Integration in Home Assistant muss danach neu eingerichtet werden."))) return;
+    if (!(await uiConfirm(t("Neuen Schlüssel erzeugen? Die Integration in Home Assistant muss danach neu eingerichtet werden."), { danger: true, ok: t("Neuer Schlüssel") }))) return;
     try { key = (await api("api/ha/v1/token", { method: "POST" })).token; out.textContent = key; toast(t("Neuer Schlüssel erzeugt"), "ok"); }
     catch (e) { toast(e.message, "bad"); }
   } }, t("Neuer Schlüssel"));
@@ -1699,21 +1725,21 @@ function testBannerSwitch() {
 function backupSection() {
   const KEY = { access_code: t("LAN-Zugangscode"), api_key: "API-Key", host: t("IP-Adresse"), serial: t("Seriennummer"),
     url: "URL", camera_url: t("Kamera-URL (optional)") };
-  const done = (r) => {
+  const done = async (r) => {
     let msg = t("Übernommen: {0} Drucker, {1} Spulen, {2} Drucke.", r.printers, r.spools, r.jobs);
     if (r.todo?.length) {
       msg += "\n\n" + t("Bitte in den Einstellungen neu eintragen:") + "\n" +
         r.todo.map((x) => { const [n, k] = x.split(": "); return `• ${n}: ${KEY[k] || k}`; }).join("\n");
     }
-    alert(msg);
+    await uiAlert(msg);
     location.reload();
   };
-  const ask = () => confirm(t("Alle aktuellen Daten (Einstellungen, Filament, Historie) werden ersetzt. Der jetzige Stand wird vorher automatisch gesichert. Fortfahren?"));
+  const ask = () => uiConfirm(t("Alle aktuellen Daten (Einstellungen, Filament, Historie) werden ersetzt. Der jetzige Stand wird vorher automatisch gesichert. Fortfahren?"));
   const file = el("input", { type: "file", accept: ".zip,application/zip", hidden: true });
   file.addEventListener("change", async () => {
     const f = file.files[0];
     file.value = "";
-    if (!f || !ask()) return;
+    if (!f || !(await ask())) return;
     const fd = new FormData();
     fd.append("file", f);
     toast(t("Wird wiederhergestellt …"));
@@ -1721,16 +1747,16 @@ function backupSection() {
       const r = await fetch("api/backup/restore", { method: "POST", body: fd, headers: { "X-PF-Lang": LANG } });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.detail || t("Fehler {0}", r.status));
-      done(d);
+      await done(d);
     } catch (e) { toast(e.message, "bad"); }
   });
   const imp = { url: "", password: "" };
   const impBtn = el("button", { class: "btn", type: "button", onclick: async () => {
     if (!imp.url.trim()) { toast(t("Bitte die Adresse der anderen Installation angeben"), "bad"); return; }
-    if (!ask()) return;
+    if (!(await ask())) return;
     impBtn.disabled = true;
     toast(t("Daten werden geholt, das kann einen Moment dauern …"));
-    try { done(await api("api/backup/import", { method: "POST", json: imp })); }
+    try { await done(await api("api/backup/import", { method: "POST", json: imp })); }
     catch (e) { toast(e.message, "bad"); }
     finally { impBtn.disabled = false; }
   } }, t("Übernehmen"));
@@ -2239,8 +2265,8 @@ const openMore = new WeakSet();  // printers whose "more options" are unfolded (
 const PRINTER_TYPE_NAMES = { bambu: "Bambu Lab (LAN)", moonraker: "Klipper / Moonraker", creality: "Creality", elegoo: "Elegoo Centauri Carbon 2" };
 
 function printerItem(p) {
-  const remove = el("button", { class: "btn danger", onclick: () => {
-    if (!confirm(t("„{0}“ entfernen?", p.name))) return;
+  const remove = el("button", { class: "btn danger", onclick: async () => {
+    if (!(await uiConfirm(t("„{0}“ entfernen?", p.name), { danger: true, ok: t("Entfernen") }))) return;
     draft.printers.splice(draft.printers.indexOf(p), 1);
     renderSettings();
   } }, t("Entfernen"));
@@ -2656,7 +2682,7 @@ function renderDetail() {
         el("div", { class: "maint-head" }, el("b", {}, maintName(m.id)), el("span", { class: "note" }, parts.join(" · ")),
           el("span", { class: "spacer" }),
           el("button", { class: `btn mini${m.due ? " primary" : ""}`, onclick: async () => {
-            if (!confirm(t("„{0}“ als erledigt markieren?", maintName(m.id)))) return;
+            if (!(await uiConfirm(t("„{0}“ als erledigt markieren?", maintName(m.id))))) return;
             try {
               const r = await api(`api/maintenance/${p.id}/${m.id}/done`, { method: "POST" });
               lastState.printers.find((x) => x.id === p.id).maintenance = r.maintenance;
@@ -2839,7 +2865,7 @@ function renderFilament() {
   wrap.append(dryerPanel());
   shownLocs().forEach((loc, idx) => wrap.append(locationPanel(loc, idx)));
   if (!readOnlyFil()) wrap.append(el("div", { class: "row-btns" }, el("button", { class: "btn", onclick: async () => {
-    const name = prompt(t("Name des neuen Lagerorts"));
+    const name = await uiPrompt(t("Name des neuen Lagerorts"));
     if (!name || !name.trim()) return;
     try { await api("api/filament/locations", { method: "POST", json: { name: name.trim() } }); loadFilament(); }
     catch (e) { toast(e.message, "bad"); }
@@ -2889,7 +2915,7 @@ function renderBrands() {
         el("span", { class: "brand-btns" },
           el("button", { class: "icon-btn", title: t("Bearbeiten"), "aria-label": t("Bearbeiten"), onclick: () => openBrandDialog(b) }, sym("pencil")),
           el("button", { class: "icon-btn", title: t("Löschen"), "aria-label": t("Löschen"), onclick: async () => {
-            if (!confirm(t("Marke „{0}“ löschen? Der Bestand bleibt erhalten.", b.name))) return;
+            if (!(await uiConfirm(t("Marke „{0}“ löschen? Der Bestand bleibt erhalten.", b.name), { danger: true, ok: t("Löschen") }))) return;
             try { await api(`api/filament/brands/${b.id}`, { method: "DELETE" }); loadFilament(); } catch (e) { toast(e.message, "bad"); }
           } }, sym("trash")))),
       el("div", { class: "sub" }, t("Spule {0} g{1}", b.spool_g, b.note ? " · " + b.note : "")),
@@ -3291,7 +3317,7 @@ function spoolRow(it) {
     readOnlyFil() ? null : move,
     readOnlyFil() ? null : el("button", { class: "icon-btn", title: t("Bearbeiten"), "aria-label": t("Bearbeiten"), onclick: () => openSpoolDialog(it) }, sym("pencil")),
     readOnlyFil() ? null : el("button", { class: "icon-btn", title: t("Löschen"), "aria-label": t("Löschen"), onclick: async () => {
-      if (!confirm(it.spoolman_id ? t("Spule löschen? In Spoolman wird sie archiviert.") : t("Eintrag löschen?"))) return;
+      if (!(await uiConfirm(it.spoolman_id ? t("Spule löschen? In Spoolman wird sie archiviert.") : t("Eintrag löschen?"), { danger: true, ok: t("Löschen") }))) return;
       await api(`api/filament/items/${it.id}`, { method: "DELETE" }); loadFilament();
     } }, sym("trash")));
 }
@@ -3321,12 +3347,12 @@ function spoolmanBanner() {
     box.append(el("div", { class: "sm-line" },
       el("span", {}, tn(sm.local_only, "{0} Spule gibt es nur in 3D-PrintDash.", "{0} Spulen gibt es nur in 3D-PrintDash.")),
       el("span", { class: "spacer" }),
-      el("button", { class: "btn primary", onclick: () => {
-        if (confirm(t("Alle Spulen, die es nur hier gibt, in Spoolman anlegen?")))
+      el("button", { class: "btn primary", onclick: async () => {
+        if (await uiConfirm(t("Alle Spulen, die es nur hier gibt, in Spoolman anlegen?")))
           run("api/spoolman/export", (r) => tn(r.exported, "{0} Spule nach Spoolman übertragen", "{0} Spulen nach Spoolman übertragen"));
       } }, t("Nach Spoolman übertragen")),
-      el("button", { class: "btn", onclick: () => {
-        if (confirm(t("Bestand aus Spoolman übernehmen? Spulen, die es nur hier gibt, werden entfernt. Eine Sicherung bleibt im Datenordner.")))
+      el("button", { class: "btn", onclick: async () => {
+        if (await uiConfirm(t("Bestand aus Spoolman übernehmen? Spulen, die es nur hier gibt, werden entfernt. Eine Sicherung bleibt im Datenordner.")))
           run("api/spoolman/adopt", (r) => tn(r.removed, "{0} Spule entfernt", "{0} Spulen entfernt"));
       } }, t("Aus Spoolman übernehmen"))));
   }
@@ -3569,7 +3595,7 @@ function dryerCard(d) {
     catch (e) { toast(e.message, "bad"); }
   };
   const rename = el("button", { class: "icon-btn", title: t("Umbenennen"), "aria-label": t("Umbenennen"), onclick: async () => {
-    const name = prompt(t("Name des Trockners"), d.name);
+    const name = await uiPrompt(t("Name des Trockners"), d.name);
     if (!name) return;
     try { await api(`api/filament/dryers/${d.id}`, { method: "PUT", json: { name } }); loadFilament(); } catch (e) { toast(e.message, "bad"); }
   } }, sym("pencil"));
@@ -3594,7 +3620,7 @@ function dryerCard(d) {
         el("button", { class: "btn", onclick: () => act("extend", { minutes: 30 }) }, "+30 min"),
         el("button", { class: "btn", onclick: () => act("extend", { minutes: 60 }) }, "+1 h"),
         el("button", { class: "btn primary", onclick: () => act("stop", { done: true }) }, t("Jetzt fertig")),
-        el("button", { class: "btn danger", onclick: () => { if (confirm(t("Trocknung abbrechen? Die Spulen kehren zurück, ohne als getrocknet markiert zu werden."))) act("stop", { done: false }); } }, t("Abbrechen"))));
+        el("button", { class: "btn danger", onclick: async () => { if (await uiConfirm(t("Trocknung abbrechen? Die Spulen kehren zurück, ohne als getrocknet markiert zu werden."), { danger: true, ok: t("Stopp") })) act("stop", { done: false }); } }, t("Abbrechen"))));
   } else {
     if (d.last) card.append(el("div", { class: "note" },
       t("Zuletzt: {0} · {1}{2}", fmtDate(d.last.start), fmtDuration((d.last.end - d.last.start)), d.last.done ? "" : t(" (abgebrochen)"))));

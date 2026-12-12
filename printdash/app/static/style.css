@@ -939,3 +939,9 @@ small.ok { color: var(--ok); } small.bad { color: var(--bad); }
 .fil-climate .dryer-state.paused { color: var(--warn); }
 .fil-climate .dryer-state.offline { color: var(--muted); }
 .ha-key { flex: 1; min-width: 0; overflow-wrap: anywhere; padding: 7px 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel-2); font-size: 12.5px; }
+
+/* own confirm/prompt dialogs (instead of the browser's, which can hang inside Home Assistant) */
+.ask-dialog { width: min(440px, calc(100vw - 24px)); }
+.ask-text { margin: 0; white-space: pre-line; line-height: 1.5; }
+.ask-input { width: 100%; }
+.ask-btns { justify-content: flex-end; }
