@@ -22,6 +22,7 @@ import time
 
 import paho.mqtt.client as mqtt
 
+from ..config import redact
 from ..i18n import t
 from .base import BasePrinter, PrinterError
 from .bambu_hints import ERROR_HINTS, HMS_HINTS
@@ -547,38 +548,110 @@ class BambuPrinter(BasePrinter):
         ftp.voidresp()
         return b"".join(chunks)
 
+    @staticmethod
+    def _norm_name(text) -> str:
+        text = re.sub(r"(\.gcode)?\.3mf$", "", os.path.basename(str(text)), flags=re.I)
+        return re.sub(r"[^0-9a-z]+", "", text.lower())
+
+    def _find_print_file(self, ftp, subtask: str, gcode_file: str, dbg: dict) -> str | None:
+        """Path of the .3mf of a job on the printer (root or /cache), matched by its name."""
+        norm = self._norm_name
+        want = norm(subtask)
+        path = gcode_file if gcode_file.lower().endswith(".3mf") else None
+        if not path:
+            candidates = []
+            for folder in ("/cache", "/"):
+                try:
+                    listing = self._ftp_read(ftp, f"NLST {folder}").decode(errors="replace")
+                except ftplib.Error as exc:
+                    dbg["folders"][folder] = f"Error: {exc}"
+                    continue
+                # one name per line; names may contain spaces and commas
+                names = [n.strip() for n in listing.splitlines() if n.strip()]
+                dbg["folders"][folder] = names[:60]
+                for n in names:
+                    if n.lower().endswith((".3mf", ".gcode")):
+                        full = n if n.startswith("/") else f"{folder.rstrip('/')}/{os.path.basename(n)}"
+                        candidates.append(full)
+            exact = [c for c in candidates if norm(c) == want]
+            fuzzy = [c for c in candidates if want and len(want) >= 5
+                     and (want in norm(c) or (len(norm(c)) >= 5 and norm(c) in want))]
+            # prefer .3mf (preview, plates) over plain .gcode
+            exact.sort(key=lambda c: not c.lower().endswith(".3mf"))
+            fuzzy.sort(key=lambda c: not c.lower().endswith(".3mf"))
+            path = (exact or fuzzy or [None])[0]
+        return path
+
+    async def list_print_files(self) -> list[str]:
+        def run():
+            ftp = self._ftp()
+            out, self.files_debug = [], {}
+            try:
+                for folder in ("/cache", "/", "/model"):
+                    try:
+                        names = self._ftp_read(ftp, f"NLST {folder}").decode(errors="replace").splitlines()
+                    except Exception as exc:  # noqa: BLE001
+                        self.files_debug[folder] = f"Error: {exc}"
+                        continue
+                    names = [os.path.basename(n.strip()) for n in names if n.strip()]
+                    self.files_debug[folder] = names[:30]
+                    out += [n for n in names if n.lower().endswith((".3mf", ".gcode"))]
+            finally:
+                try:
+                    ftp.quit()
+                except Exception:  # noqa: BLE001
+                    ftp.close()
+            return out[:80]
+        return await asyncio.to_thread(run)
+
+    can_reprint = True
+
+    async def fetch_print_file(self, filename: str, dest: str):
+        if not self.connected:
+            raise PrinterError(t("Drucker ist nicht verbunden"))
+        if not self.access_code or not self.host:
+            raise PrinterError(t("Erneut drucken ist bei diesem Drucker nicht möglich."))
+
+        def run():
+            dbg = {"subtask": filename, "gcode_file": "", "folders": {}, "match": None}
+            ftp = self._ftp()
+            try:
+                # exact path remembered at the print start, else search by name
+                path = filename if filename.startswith("/") else None
+                if path:
+                    try:
+                        ftp.size(path)
+                    except ftplib.Error:
+                        path = None
+                if not path:
+                    path = self._find_print_file(ftp, os.path.basename(filename), "", dbg)
+                if not path:
+                    raise PrinterError(t("Datei ist nicht mehr auf dem Drucker."))
+                ftp.voidcmd("TYPE I")
+                with open(dest, "wb") as fh:
+                    ftp.retrbinary(f"RETR {path}", fh.write, blocksize=65536)
+                return os.path.basename(path)
+            finally:
+                try:
+                    ftp.quit()
+                except Exception:  # noqa: BLE001
+                    ftp.close()
+        try:
+            name = await asyncio.to_thread(run)
+        except PrinterError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            raise PrinterError(t("Datei konnte nicht geladen werden: {error}", error=redact(exc))) from exc
+        return name, None
+
     def _fetch_job_meta(self, subtask: str, gcode_file: str) -> dict | None:
         from .. import uploads  # local import to avoid a cycle
 
-        def norm(text):
-            text = re.sub(r"(\.gcode)?\.3mf$", "", os.path.basename(str(text)), flags=re.I)
-            return re.sub(r"[^0-9a-z]+", "", text.lower())
-
-        want = norm(subtask)
         dbg = {"subtask": subtask, "gcode_file": gcode_file, "folders": {}, "match": None}
         self.preview_debug = dbg
         ftp = self._ftp()
         try:
-            path = gcode_file if gcode_file.lower().endswith(".3mf") else None
-            if not path:
-                candidates = []
-                for folder in ("/cache", "/"):
-                    try:
-                        listing = self._ftp_read(ftp, f"NLST {folder}").decode(errors="replace")
-                    except ftplib.Error as exc:
-                        dbg["folders"][folder] = f"Error: {exc}"
-                        continue
-                    # one name per line; names may contain spaces and commas
-                    names = [n.strip() for n in listing.splitlines() if n.strip()]
-                    dbg["folders"][folder] = names[:60]
-                    for n in names:
-                        if n.lower().endswith(".3mf"):
-                            full = n if n.startswith("/") else f"{folder.rstrip('/')}/{os.path.basename(n)}"
-                            candidates.append(full)
-                exact = [c for c in candidates if norm(c) == want]
-                fuzzy = [c for c in candidates if want and len(want) >= 5
-                         and (want in norm(c) or (len(norm(c)) >= 5 and norm(c) in want))]
-                path = (exact or fuzzy or [None])[0]
+            path = self._find_print_file(ftp, subtask, gcode_file, dbg)
             dbg["match"] = path
             if not path:
                 # helps to find out where cloud prints are stored (file names only, local log)
@@ -589,6 +662,8 @@ class BambuPrinter(BasePrinter):
                 log.info("%s: print file for '%s' (printer reports '%s') not found. Files on the printer: %s",
                          self.name, subtask, gcode_file, listing or "-")
                 return None
+            if not path.lower().endswith(".3mf"):
+                return {"file_path": path}  # plain G-code: no preview inside
             data = self._ftp_read(ftp, f"RETR {path}")
         finally:
             try:
@@ -600,7 +675,8 @@ class BambuPrinter(BasePrinter):
         with tempfile.NamedTemporaryFile(suffix=".3mf") as tmp:
             tmp.write(data)
             tmp.flush()
-            return uploads.job_meta_from_3mf(tmp.name, plate)
+            meta = uploads.job_meta_from_3mf(tmp.name, plate) or {}
+        return {**meta, "file_path": path}
 
     async def fetch_job_meta(self, st: dict) -> dict | None:
         if not st.get("filename"):

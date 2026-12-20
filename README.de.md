@@ -48,7 +48,9 @@ Klipper-Drucker, eine Tabelle oder Notizen fürs Filament und Home Assistant fü
 - **Steckdosen** aus Home Assistant schalten, mit automatischem Ausschalten nach dem Druck
 - **Zeitraffer** (optional): ein Bild pro Schicht, ein Video in der Historie, intern oder auf einer NAS gespeichert
 - **Design**: hell oder dunkel, Akzentfarbe nach Wahl, Markenfarben pro Drucker, auch fürs Handy
-- **Raumklima** (optional): Temperatur, Luftfeuchtigkeit, Luftqualität und Sensor-Batterie deines Druckraums
+- **Räume** (optional): Drucker und Kameras nach Raum gruppieren, auf Wunsch mit Temperatur, Luftfeuchtigkeit, Luftqualität und Sensor-Batterie
+- **Druckfarm**: «Platte belegt» bis geräumt, Prüfung des leeren Betts per Kamera, Standort pro Drucker, Knopf «Finden», erneut drucken aus der Historie
+- **Als App installieren** auf PC oder Handy
 - **Systemauslastung** des Home-Assistant-Rechners (CPU, RAM, Speicher, Temperaturen) unten in der Übersicht
 - **Home-Assistant-Integration** (optional, [eigenes Repository](https://github.com/Freaky-Jay-22/3d-printdash-ha-integration)): deine Drucker als Entitäten und vier Dashboard-Karten
 - **Deutsch und Englisch**, Währung frei wählbar
@@ -468,11 +470,12 @@ die USB-Festplatte einfach unter `/media` einhängen.
 Unter **Einstellungen → Allgemein → Design** wählst du hell, dunkel oder automatisch (wie das Gerät) und
 eine Akzentfarbe für Knöpfe und Fortschrittsbalken. Die Änderung siehst du sofort als Vorschau.
 
-## Raumklima
+## Räume und Raumklima
 
-Auf Wunsch zeigt 3D-PrintDash oben in der Übersicht das Klima des Raums, in dem die Drucker stehen –
-z. B. von einem Luftqualitäts-Sensor, der schon in Home Assistant ist. Einrichten unter
-**Einstellungen → Raumklima → + Raum** und die vorhandenen Sensoren auswählen. Jeder Sensor ist optional:
+Unter **Einstellungen → Allgemein → Räume und Raumklima → + Raum** legst du die Räume an, in denen deine Drucker stehen.
+Beim Drucker wählst du den Raum: Übersicht, Farm-Ansicht und Kameras werden dann nach Raum gruppiert
+(Knopf «Räume» oben). Auf Wunsch wählst du Sensoren aus Home Assistant, z. B. einen Luftqualitäts-Sensor.
+Die Werte erscheinen beim Raum. Jeder Sensor ist optional:
 
 | Sensor | Gelb | Rot |
 |---|---|---|
@@ -485,6 +488,24 @@ z. B. von einem Luftqualitäts-Sensor, der schon in Home Assistant ist. Einricht
 | Batterie | – | unter 20 % |
 
 Alle Grenzwerte lassen sich unter **Grenzwerte** ändern. Mehrere Räume sind möglich.
+
+## Druckfarm
+
+- **Platte belegt:** Nach jedem Druck zeigt die Karte «Platte belegt – bitte räumen», bis du «Geräumt» drückst.
+  Abschalten unter **Einstellungen → Allgemein**.
+- **Leeres Bett:** In der Detailansicht des Druckers unter **Farm** mit leerer Platte und eingeschaltetem Licht
+  «Leeres Bett einlernen» drücken. Nach einem Druck prüft die Kamera dann alle 30 Sekunden, ob die Platte
+  wieder leer ist, und setzt «Platte belegt» selbst zurück.
+- **Standort:** In den Einstellungen des Druckers lassen sich Regal, Ebene (von unten) und Platz (von links) eintragen.
+- **Finden:** Der Knopf «Finden» in der Detailansicht lässt das Licht des Druckers einige Male blinken.
+- **Erneut drucken:** In der Historie startet «Erneut drucken» einen fertigen Druck noch einmal – bei
+  Klipper-Druckern und bei Bambu-Lab-Druckern, solange die Datei noch auf dem Drucker liegt.
+
+## Als App installieren
+
+Unter **Einstellungen → Allgemein → Als App installieren** stehen die Schritte für Chrome, Edge und Android.
+3D-PrintDash öffnet sich dann im eigenen Fenster oder vom Startbildschirm. Das geht über die direkte Adresse
+`http://<ip>:<port>`.
 
 ## Home-Assistant-Integration und Karten
 

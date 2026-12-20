@@ -53,6 +53,8 @@ DEFAULT_CONFIG = {
     # theme "" = like the device, "light" / "dark"; accent "" = standard blue or a colour like "#22c55e"
     # tone "" = classic dark (bluish), "neutral" = dark grey / black
     "ui": {"password": "", "language": "", "show_system": True, "theme": "", "accent": "", "tone": ""},
+    # plate_check: after a print the printer shows «plate busy» until it is confirmed (see plate.py)
+    "farm": {"plate_check": True},
 }
 
 _lock = threading.Lock()

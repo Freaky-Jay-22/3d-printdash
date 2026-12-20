@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 
 from . import config as config_store
-from . import auth, backup, costs, filament, ha, ha_api, history, i18n, maintenance, notify, spoolman, timelapse, uploads
+from . import auth, backup, bedcheck, costs, filament, ha, ha_api, history, i18n, maintenance, notify, plate, spoolman, timelapse, uploads
 from .camera import clean_orient
 from .i18n import t
 from .manager import Manager
@@ -89,7 +89,11 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 # -- password for direct (non-ingress) access -------------------------------
 PUBLIC_PATHS = ("/login", "/api/login", "/static/style.css", "/static/i18n.js", "/static/lang/en.js",
-                "/static/icon.png")
+                "/static/icon.png",
+                # installable app (PWA): the browser loads these without the login cookie
+                "/static/manifest.json", "/static/pwa/icon-192.png", "/static/pwa/icon-512.png",
+                "/static/pwa/maskable-192.png", "/static/pwa/maskable-512.png",
+                "/static/pwa/apple-touch-icon.png")
 
 
 def _password_hash() -> str:
@@ -386,6 +390,134 @@ async def send_print(pid: str, body: dict):
     return {"ok": True, "message": message}
 
 
+@app.post("/api/printers/{pid}/locate")
+async def printer_locate(pid: str):
+    """«Find»: the light blinks a few times (runs in the background, ~8 s)."""
+    printer = _printer(pid)
+    if printer.snapshot().get("light") is None:
+        raise HTTPException(400, t("Dieser Drucker hat kein steuerbares Licht."))
+
+    async def run():
+        try:
+            await manager.locate(pid)
+        except Exception:  # noqa: BLE001
+            logging.getLogger("printdash").exception("locate %s", pid)
+    asyncio.create_task(run())
+    return {"ok": True}
+
+
+@app.post("/api/printers/{pid}/bed/learn")
+async def bed_learn(pid: str):
+    """«Learn the empty bed»: keep a camera picture of the empty plate (3 pictures, ~5 s)."""
+    _printer(pid)
+    try:
+        info = await manager.bed_learn(pid)
+    except ValueError as exc:
+        msg = t("Das Kamerabild ist zu dunkel. Bitte Licht einschalten.") if str(exc) == "dark" \
+            else t("Kein Kamerabild erhalten.")
+        raise HTTPException(400, msg)
+    return {"ok": True, **info}
+
+
+@app.delete("/api/printers/{pid}/bed")
+async def bed_forget(pid: str):
+    _printer(pid)
+    bedcheck.forget(pid)
+    return {"ok": True}
+
+
+@app.get("/api/printers/{pid}/bed/check")
+async def bed_check(pid: str):
+    """Compare the current picture with the empty bed now (button «Prüfen»)."""
+    _printer(pid)
+    img = await manager.bed_snapshot(pid)
+    res = await asyncio.to_thread(bedcheck.compare, pid, img) if img else None
+    if res is None:
+        raise HTTPException(400, t("Kein brauchbares Kamerabild (zu dunkel oder nicht eingelernt)."))
+    return res
+
+
+@app.post("/api/printers/{pid}/plate_clear")
+async def plate_clear(pid: str):
+    """The plate was cleared after a print (card in the dashboard or button in Home Assistant)."""
+    _printer(pid)
+    manager.clear_plate(pid)
+    return {"ok": True}
+
+
+@app.post("/api/test/{pid}/simulate")
+async def test_simulate(pid: str, body: dict):
+    """TEST VERSION ONLY: fake a print end (history entry + plate busy) or set/clear the plate,
+    to try «plate busy», the Home Assistant entities and «print again» without printing."""
+    if not os.environ.get("PRINTDASH_TEST"):
+        raise HTTPException(404)
+    printer = _printer(pid)
+    action = str(body.get("action") or "")
+    if action == "plate_busy":
+        plate.set_busy(pid, "finished")
+    elif action == "plate_clear":
+        plate.clear(pid)
+    elif action in ("finished", "failed", "cancelled"):
+        name = str(body.get("filename") or "").strip()
+        if not name:  # the last real file of this printer, so «print again» can find it
+            last = [j for j in history.list_jobs(50, pid) if j.get("filename") and j.get("status") != "running"]
+            name = last[0]["filename"] if last else "test_print.gcode"
+        now = time.time()
+        jid = history.start_job(pid, printer.name, name, started_at=now - 1800)
+        history.end_job(jid, action, filament_g=12.3 if action == "finished" else None)
+        manager._plate_after(pid, action)
+    else:
+        raise HTTPException(400, "unknown action")
+    return {"ok": True}
+
+
+@app.get("/api/test/{pid}/files")
+async def test_files(pid: str):
+    """TEST VERSION ONLY: print files on the printer, to simulate a job «print again» can find."""
+    if not os.environ.get("PRINTDASH_TEST"):
+        raise HTTPException(404)
+    try:
+        printer = _printer(pid)
+        files = await printer.list_print_files()
+        return {"files": files, "folders": getattr(printer, "files_debug", None)}
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(502, str(exc))
+
+
+@app.post("/api/history/{job_id}/reprint")
+async def history_reprint(job_id: int):
+    """Print again: read the file of an earlier job back from the printer into a new upload,
+    the browser then shows the normal print dialog for it."""
+    job = history.get_job(job_id)
+    if not job or not job.get("filename"):
+        raise HTTPException(404, t("Datei ist nicht mehr auf dem Drucker."))
+    printer = _printer(job["printer_id"])
+    if not printer.can_reprint:
+        raise HTTPException(400, t("Erneut drucken ist bei diesem Drucker nicht möglich."))
+    await asyncio.to_thread(uploads.cleanup)
+    token, path = uploads.new_path(os.path.basename(job["filename"]) or "print")
+    try:
+        name, plate = await printer.fetch_print_file(job.get("source") or job["filename"], path)
+    except PrinterError as exc:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+        raise HTTPException(502, str(exc))
+    if os.path.getsize(path) > uploads.MAX_SIZE:
+        os.remove(path)
+        raise HTTPException(413, t("Datei zu gross (max. {mb} MB)", mb=uploads.MAX_SIZE // (1024 * 1024)))
+    name = uploads.safe_name(name)
+    final = os.path.join(uploads.UPLOAD_DIR, f"{token}__{name}")
+    if final != path:
+        os.replace(path, final)
+    info = await asyncio.to_thread(uploads.inspect, final, name)
+    info["token"] = token
+    if plate:
+        info["plate"] = plate
+    return info
+
+
 @app.get("/api/printers/{pid}/thumbnail")
 async def printer_thumbnail(pid: str):
     meta = manager.job_meta.get(pid) or {}
@@ -443,7 +575,11 @@ async def camera_snapshot(cid: str):
 # -- history -------------------------------------------------------------------
 @app.get("/api/history")
 async def get_history(printer_id: str | None = None, limit: int = 300):
-    return await asyncio.to_thread(history.list_jobs, limit, printer_id)
+    jobs = await asyncio.to_thread(history.list_jobs, limit, printer_id)
+    for j in jobs:  # «print again» only where the printer can read the file back
+        p = manager.printers.get(j.get("printer_id"))
+        j["reprint"] = bool(p and p.can_reprint and j.get("filename") and j.get("status") != "running")
+    return jobs
 
 
 @app.get("/api/history.csv")

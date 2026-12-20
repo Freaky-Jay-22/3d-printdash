@@ -50,7 +50,9 @@ for the Klipper printer, a spreadsheet or notes for your filament, and Home Assi
 - **Smart plugs** from Home Assistant, with automatic switch-off after a print
 - **Timelapse** (optional): one image per layer, a video in the history, stored internally or on a NAS
 - **Design**: light or dark, accent colour of your choice, brand colours per printer, works on the phone
-- **Room climate** (optional): temperature, humidity, air quality and sensor battery of your print room
+- **Rooms** (optional): group printers and cameras by room, optionally with temperature, humidity, air quality and sensor battery
+- **Print farm**: "plate busy" until cleared, empty-bed check with the camera, location per printer, "Find" button, print again from the history
+- **Install as app** on the PC or phone
 - **System load** of the Home Assistant machine (CPU, RAM, storage, temperatures) at the bottom of the overview
 - **Home Assistant integration** (optional, [separate repository](https://github.com/Freaky-Jay-22/3d-printdash-ha-integration)): your printers as entities and four dashboard cards
 - **English and German**, any currency
@@ -397,11 +399,12 @@ it on the network), add that share in Home Assistant as network storage with usa
 Under **Settings → General → Design** you can choose light, dark or automatic (like your device) and
 an accent colour for buttons and progress bars. The change is previewed right away.
 
-### Room climate
+### Rooms and room climate
 
-Optionally, 3D-PrintDash shows the climate of the room your printers are in at the top of the overview –
-e.g. from an air quality sensor that is already in Home Assistant. Set it up under
-**Settings → Room climate → + Room** and pick the sensors you have. Every sensor is optional:
+Under **Settings → General → Rooms and room climate → + Room** you add the rooms your printers stand in.
+Choose a room in a printer's settings: the overview, the farm view and the cameras are then grouped by room
+(button "Rooms" at the top). Optionally pick sensors from Home Assistant, e.g. an air quality sensor.
+Their values appear with the room. Every sensor is optional:
 
 | Sensor | Yellow | Red |
 |---|---|---|
@@ -414,6 +417,24 @@ e.g. from an air quality sensor that is already in Home Assistant. Set it up und
 | Battery | – | below 20 % |
 
 You can change all limits under **Limits**. Several rooms are possible.
+
+### Print farm
+
+- **Plate busy:** after each print the card shows "Plate busy – please clear it" until you press "Cleared".
+  You can switch this off under **Settings → General**.
+- **Empty bed:** in the printer's detail view under **Farm**, press "Learn the empty bed" with an empty plate
+  and the light on. After a print the camera then checks every 30 seconds whether the plate is empty again
+  and clears "plate busy" by itself.
+- **Location:** in the printer's settings you can enter shelf, level (from the bottom) and slot (from the left).
+- **Find:** the "Find" button in the detail view makes the printer's light blink a few times.
+- **Print again:** in the history, "Print again" starts a finished print once more – for Klipper printers and
+  Bambu Lab printers, as long as the file is still on the printer.
+
+### Install as app
+
+Under **Settings → General → Install as app** you find the steps for Chrome, Edge and Android. 3D-PrintDash
+then opens in its own window or from the home screen. This works with the direct address
+`http://<ip>:<port>`.
 
 ### Home Assistant integration and cards
 
@@ -501,7 +522,9 @@ Klipper-Drucker, eine Tabelle oder Notizen fürs Filament und Home Assistant fü
 - **Steckdosen** aus Home Assistant schalten, mit automatischem Ausschalten nach dem Druck
 - **Zeitraffer** (optional): ein Bild pro Schicht, ein Video in der Historie, intern oder auf einer NAS gespeichert
 - **Design**: hell oder dunkel, Akzentfarbe nach Wahl, Markenfarben pro Drucker, auch fürs Handy
-- **Raumklima** (optional): Temperatur, Luftfeuchtigkeit, Luftqualität und Sensor-Batterie deines Druckraums
+- **Räume** (optional): Drucker und Kameras nach Raum gruppieren, auf Wunsch mit Temperatur, Luftfeuchtigkeit, Luftqualität und Sensor-Batterie
+- **Druckfarm**: «Platte belegt» bis geräumt, Prüfung des leeren Betts per Kamera, Standort pro Drucker, Knopf «Finden», erneut drucken aus der Historie
+- **Als App installieren** auf PC oder Handy
 - **Systemauslastung** des Home-Assistant-Rechners (CPU, RAM, Speicher, Temperaturen) unten in der Übersicht
 - **Home-Assistant-Integration** (optional, [eigenes Repository](https://github.com/Freaky-Jay-22/3d-printdash-ha-integration)): deine Drucker als Entitäten und vier Dashboard-Karten
 - **Deutsch und Englisch**, Währung frei wählbar
@@ -815,11 +838,12 @@ die USB-Festplatte einfach unter `/media` einhängen.
 Unter **Einstellungen → Allgemein → Design** wählst du hell, dunkel oder automatisch (wie das Gerät) und
 eine Akzentfarbe für Knöpfe und Fortschrittsbalken. Die Änderung siehst du sofort als Vorschau.
 
-### Raumklima
+### Räume und Raumklima
 
-Auf Wunsch zeigt 3D-PrintDash oben in der Übersicht das Klima des Raums, in dem die Drucker stehen –
-z. B. von einem Luftqualitäts-Sensor, der schon in Home Assistant ist. Einrichten unter
-**Einstellungen → Raumklima → + Raum** und die vorhandenen Sensoren auswählen. Jeder Sensor ist optional:
+Unter **Einstellungen → Allgemein → Räume und Raumklima → + Raum** legst du die Räume an, in denen deine Drucker stehen.
+Beim Drucker wählst du den Raum: Übersicht, Farm-Ansicht und Kameras werden dann nach Raum gruppiert
+(Knopf «Räume» oben). Auf Wunsch wählst du Sensoren aus Home Assistant, z. B. einen Luftqualitäts-Sensor.
+Die Werte erscheinen beim Raum. Jeder Sensor ist optional:
 
 | Sensor | Gelb | Rot |
 |---|---|---|
@@ -832,6 +856,24 @@ z. B. von einem Luftqualitäts-Sensor, der schon in Home Assistant ist. Einricht
 | Batterie | – | unter 20 % |
 
 Alle Grenzwerte lassen sich unter **Grenzwerte** ändern. Mehrere Räume sind möglich.
+
+### Druckfarm
+
+- **Platte belegt:** Nach jedem Druck zeigt die Karte «Platte belegt – bitte räumen», bis du «Geräumt» drückst.
+  Abschalten unter **Einstellungen → Allgemein**.
+- **Leeres Bett:** In der Detailansicht des Druckers unter **Farm** mit leerer Platte und eingeschaltetem Licht
+  «Leeres Bett einlernen» drücken. Nach einem Druck prüft die Kamera dann alle 30 Sekunden, ob die Platte
+  wieder leer ist, und setzt «Platte belegt» selbst zurück.
+- **Standort:** In den Einstellungen des Druckers lassen sich Regal, Ebene (von unten) und Platz (von links) eintragen.
+- **Finden:** Der Knopf «Finden» in der Detailansicht lässt das Licht des Druckers einige Male blinken.
+- **Erneut drucken:** In der Historie startet «Erneut drucken» einen fertigen Druck noch einmal – bei
+  Klipper-Druckern und bei Bambu-Lab-Druckern, solange die Datei noch auf dem Drucker liegt.
+
+### Als App installieren
+
+Unter **Einstellungen → Allgemein → Als App installieren** stehen die Schritte für Chrome, Edge und Android.
+3D-PrintDash öffnet sich dann im eigenen Fenster oder vom Startbildschirm. Das geht über die direkte Adresse
+`http://<ip>:<port>`.
 
 ### Home-Assistant-Integration und Karten
 

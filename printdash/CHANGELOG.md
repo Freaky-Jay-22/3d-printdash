@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.4.2
+
+**English**
+- New: rooms – group the overview, farm view and cameras by room (sensors now optional)
+- New: "plate busy" after each print until you press "Cleared"
+- New: learn the empty bed – the camera notices by itself when the plate has been cleared
+- New: print again from the history (Klipper, Bambu Lab if the file is still on the printer)
+- New: location per printer (shelf, level, slot) and a "Find" button that makes the light blink
+- New: install 3D-PrintDash as an app on the PC or phone
+
+**Deutsch**
+- Neu: Räume – Übersicht, Farm-Ansicht und Kameras nach Raum gruppieren (Sensoren jetzt optional)
+- Neu: «Platte belegt» nach jedem Druck, bis du «Geräumt» drückst
+- Neu: Leeres Bett einlernen – die Kamera erkennt selbst, wann die Platte geräumt ist
+- Neu: Erneut drucken aus der Historie (Klipper, Bambu Lab solange die Datei noch auf dem Drucker liegt)
+- Neu: Standort pro Drucker (Regal, Ebene, Platz) und Knopf «Finden», der das Licht blinken lässt
+- Neu: 3D-PrintDash als App auf PC oder Handy installieren
+
 ## 0.4.1
 
 **English**

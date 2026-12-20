@@ -6,10 +6,10 @@ import time
 from urllib.parse import urlsplit
 
 from . import config as config_store
-from . import costs, filament, ha, history, i18n, maintenance, notify, rooms, spoolman, system, timelapse
+from . import bedcheck, costs, filament, ha, history, i18n, maintenance, notify, plate, rooms, spoolman, system, timelapse
 from .i18n import t
 from .camera import CameraHub, clean_orient
-from .printers import ACTIVE_STATES, create
+from .printers import ACTIVE_STATES, PrinterError, create
 
 log = logging.getLogger("printdash.manager")
 
@@ -35,6 +35,14 @@ def file_label(name: str) -> str:
     """File name for messages, without .gcode / .3mf / .bgcode."""
     return _FILE_EXT.sub("", name or "") or (name or "")
 
+
+def _int_or_none(value):
+    try:
+        n = int(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+    return n if 0 < n < 1000 else None
+
 class Manager:
     def __init__(self):
         self.cfg = config_store.load()
@@ -42,6 +50,7 @@ class Manager:
         self.printers = {}
         self.cameras: dict[str, CameraHub] = {}
         self._prev = {}
+        self._bed_hits: dict[str, int] = {}  # matching «empty bed» checks in a row
         self._jobs = {}
         self._hms_seen = {}
         self._first = set()
@@ -79,10 +88,11 @@ class Manager:
         self._power_task = asyncio.create_task(self._power_loop())
         self._dryer_task = asyncio.create_task(self._dryer_loop())
         self._spoolman_task = asyncio.create_task(self._spoolman_loop())
+        self._bed_task = asyncio.create_task(self._bed_loop())
 
     async def shutdown(self):
         for task in (self._task, self._power_task, getattr(self, "_dryer_task", None),
-                     getattr(self, "_spoolman_task", None)):
+                     getattr(self, "_spoolman_task", None), getattr(self, "_bed_task", None)):
             if task:
                 task.cancel()
         await self._teardown()
@@ -190,6 +200,15 @@ class Manager:
             st["ams_hum_max"] = self._pcfg(printer.id).get("ams_hum_max") or 30
             st["has_ams"] = self._pcfg(printer.id).get("has_ams")  # None = not set (older settings)
             st["web_url"] = self._web_url(printer.id)
+            st["room"] = str(self._pcfg(printer.id).get("room") or "")  # room/group in the overview
+            # place on the shelves (3D view): shelf / level / slot, each a number or missing
+            pc = self._pcfg(printer.id)
+            place = {k: _int_or_none(pc.get(k)) for k in ("shelf", "level", "slot")}
+            st["place"] = place if any(v is not None for v in place.values()) else None
+            st["bed_ref"] = bool(bedcheck.learned(printer.id))
+            busy = plate.busy(printer.id) if self.plate_check() else None
+            # only while the printer is not busy with something new
+            st["plate_busy"] = bool(busy) and st.get("state") not in ACTIVE_STATES
             st["maintenance"] = self.maint.get(printer.id, [])
             job = self._jobs.get(printer.id)
             st["timelapse"] = ({"active": self._timelapse_on(printer.id, job), "frames": self.timelapse.count(job),
@@ -210,6 +229,9 @@ class Manager:
             "filament_low_g": float((self.cfg.get("filament") or {}).get("low_warn_g") or 0),
             "system": system.snapshot() if (self.cfg.get("ui") or {}).get("show_system", True) else None,
             "rooms": rooms.view(self.cfg.get("rooms") or [], self.room_data),
+            # all rooms incl. those without sensors: groups for the overview and cameras
+            "room_groups": [{"id": r.get("id"), "name": (r.get("name") or "").strip()}
+                            for r in self.cfg.get("rooms") or [] if r.get("id")],
         }
 
     def _web_url(self, pid) -> str | None:
@@ -549,6 +571,7 @@ class Manager:
                     asyncio.create_task(self._energy_start(pid, self._jobs[pid]))
             elif open_job:
                 history.end_job(open_job["id"], END_STATUS.get(state, "unknown"))
+                self._plate_after(pid, END_STATUS.get(state, "unknown"))
                 if self.timelapse.count(open_job["id"]):
                     asyncio.create_task(self._encode_timelapse(printer, open_job["id"], open_job.get("filename")))
             # remember current HMS so old warnings don't trigger on startup
@@ -561,6 +584,7 @@ class Manager:
         job = self._jobs.get(pid)
         if state in ACTIVE_STATES:
             if job is None:
+                plate.clear(pid)  # a new print started: the plate was obviously cleared
                 self._jobs[pid] = history.start_job(pid, printer.name, cur["filename"])
                 asyncio.create_task(self._energy_start(pid, self._jobs[pid]))
                 self._job_slots[pid] = set()
@@ -584,6 +608,7 @@ class Manager:
                 self._job_slots.pop(pid, None)
                 self._ams_start.pop(pid, None)
             else:
+                self._plate_after(pid, END_STATUS.get(state, "unknown"))
                 asyncio.create_task(self._finish_job(printer, job, cur, self._job_slots.pop(pid, set())))
 
         prev_state = prev["state"] if prev else None
@@ -608,6 +633,74 @@ class Manager:
         if ncfg.get("on_pause") and state == "paused" and prev_state == "printing":
             asyncio.create_task(self._notify(
                 printer, t("⏸️ {printer}: pausiert", printer=printer.name), self._describe(cur, t("Druck wurde pausiert."))))
+
+    # -- «plate busy» after a print ----------------------------------------
+    def plate_check(self) -> bool:
+        return bool((self.cfg.get("farm") or {}).get("plate_check", True))
+
+    def _plate_after(self, pid, status):
+        """After a real end (finished, failed, cancelled) something may lie on the plate."""
+        if self.plate_check() and status in ("finished", "failed", "cancelled"):
+            plate.set_busy(pid, status)
+
+    def clear_plate(self, pid) -> bool:
+        self._bed_hits.pop(pid, None)
+        return plate.clear(pid)
+
+    # -- «learn the empty bed»: free the plate by itself when the camera sees it empty again ----------
+    async def bed_snapshot(self, pid) -> bytes | None:
+        want = (self._pcfg(pid).get("timelapse_camera") or "").strip()  # usually the one that sees the bed
+        if want and want in self.cameras:
+            img = await self.cameras[want].snapshot(timeout=10)
+            if img:
+                return img
+        return await self.printer_snapshot(pid)
+
+    async def bed_learn(self, pid) -> dict:
+        pics = []
+        for _ in range(3):
+            pics.append(await self.bed_snapshot(pid))
+            await asyncio.sleep(1.5)
+        return await asyncio.to_thread(bedcheck.learn, pid, [p for p in pics if p])
+
+    async def _bed_loop(self):
+        while True:
+            await asyncio.sleep(30)
+            if not self.plate_check():
+                continue
+            for printer in list(self.printers.values()):
+                pid = printer.id
+                try:
+                    if not plate.busy(pid) or not bedcheck.learned(pid):
+                        continue
+                    if (printer.snapshot().get("state") or "") in ACTIVE_STATES:
+                        continue
+                    img = await self.bed_snapshot(pid)
+                    res = await asyncio.to_thread(bedcheck.compare, pid, img) if img else None
+                    if not res:
+                        continue
+                    hits = self._bed_hits.get(pid, 0) + 1 if res["empty"] else 0
+                    self._bed_hits[pid] = hits
+                    if hits >= bedcheck.EMPTY_HITS:
+                        log.info("%s: bed looks empty again (%.1f ≤ %.1f) – plate free", printer.name,
+                                 res["score"], res["limit"])
+                        self.clear_plate(pid)
+                except Exception:  # noqa: BLE001
+                    log.exception("%s: bed check", printer.name)
+
+    # -- «find»: let the light blink a few times ------------------------------------------------------
+    async def locate(self, pid):
+        printer = self.printers[pid]
+        was = printer.snapshot().get("light")
+        if was is None:
+            raise PrinterError(t("Dieser Drucker hat kein steuerbares Licht."))
+        on = bool(was)
+        for _ in range(6):
+            on = not on
+            await printer.command("light_on" if on else "light_off")
+            await asyncio.sleep(1.2)
+        if on != bool(was):
+            await printer.command("light_on" if was else "light_off")
 
     @staticmethod
     def _is_ghost_job(job_id, state) -> bool:
@@ -652,6 +745,9 @@ class Manager:
             if old.get("key") == key:
                 data = {**{k: v for k, v in old.items() if v and k not in ("key", "at", "tries")}, **(data or {})}
             self.job_meta[pid] = {"key": key, "at": time.time(), "tries": tries, **(data or {})}
+            if (data or {}).get("file_path") and self._jobs.get(pid):
+                # remember where the file lies on the printer, «print again» looks there first
+                await asyncio.to_thread(history.set_source, self._jobs[pid], data["file_path"])
         except Exception as exc:  # noqa: BLE001
             log.warning("%s: preview could not be loaded: %s", printer.name, exc)
             self.job_meta[pid] = {"key": key, "at": time.time()}

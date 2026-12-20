@@ -645,6 +645,34 @@ class MoonrakerPrinter(BasePrinter):
             raise PrinterError(t("Upload fehlgeschlagen: {error}", error=r.text[:200]))
         return t("'{file}' hochgeladen und Druck gestartet." if opts.get("start") else "'{file}' hochgeladen.", file=name)
 
+    can_reprint = True
+
+    async def fetch_print_file(self, filename: str, dest: str):
+        if not self.online:
+            raise PrinterError(t("Drucker ist nicht erreichbar"))
+        path = str(filename or "").lstrip("/")
+        if not path:
+            raise PrinterError(t("Datei ist nicht mehr auf dem Drucker."))
+        try:
+            async with self.http.stream("GET", f"/server/files/gcodes/{quote(path)}",
+                                        timeout=httpx.Timeout(600, connect=10)) as r:
+                if r.status_code == 404:
+                    raise PrinterError(t("Datei ist nicht mehr auf dem Drucker."))
+                if r.status_code >= 400:
+                    raise PrinterError(t("Datei konnte nicht geladen werden: {error}", error=f"HTTP {r.status_code}"))
+                with open(dest, "wb") as fh:
+                    async for chunk in r.aiter_bytes(1024 * 1024):
+                        fh.write(chunk)
+        except httpx.HTTPError as exc:
+            raise PrinterError(t("Datei konnte nicht geladen werden: {error}", error=redact(exc))) from exc
+        return os.path.basename(path), None
+
+    async def list_print_files(self) -> list[str]:
+        r = await self.http.get("/server/files/list", params={"root": "gcodes"}, timeout=15)
+        r.raise_for_status()
+        files = sorted(r.json().get("result") or [], key=lambda f: -(f.get("modified") or 0))
+        return [f["path"] for f in files if f.get("path")][:50]
+
     def _abs(self, url: str) -> str:
         if not url:
             return ""

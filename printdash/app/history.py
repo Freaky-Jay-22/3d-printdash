@@ -34,7 +34,7 @@ def init():
         for col, typ in (("preview", "TEXT"), ("filament_g", "REAL"), ("filament_m", "REAL"),
                          ("cost", "REAL"), ("materials", "TEXT"), ("deducted", "TEXT"),
                          ("timelapse", "TEXT"), ("energy_start", "REAL"), ("energy_kwh", "REAL"),
-                         ("energy_cost", "REAL")):
+                         ("energy_cost", "REAL"), ("source", "TEXT")):
             if col not in cols:
                 c.execute(f"ALTER TABLE jobs ADD COLUMN {col} {typ}")
 
@@ -137,6 +137,12 @@ def snapshot_path(job_id, column="snapshot"):
         if os.path.exists(path):
             return path
     return None
+
+
+def set_source(job_id, path: str):
+    """Exact path of the print file on the printer (for «print again»)."""
+    with _lock, _conn() as c:
+        c.execute("UPDATE jobs SET source=? WHERE id=?", (path, job_id))
 
 
 def set_timelapse(job_id, path: str | None):

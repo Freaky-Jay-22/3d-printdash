@@ -61,7 +61,7 @@ def _file_label(name):
     return file_label(name)
 
 
-def _printer(st: dict, cam_names: dict | None = None) -> dict:
+def _printer(st: dict, cam_names: dict | None = None, room_names: dict | None = None) -> dict:
     """One printer as the integration sees it: only stable, documented fields."""
     temps = [{"name": t.get("label"), "current": t.get("cur"), "target": t.get("target"),
               "active": bool(t.get("active"))} for t in st.get("temps") or []]
@@ -99,7 +99,11 @@ def _printer(st: dict, cam_names: dict | None = None) -> dict:
         # the printer's own camera first, then external cameras assigned to it
         "cameras": [{"id": c, "name": (cam_names or {}).get(c) or c} for c in st.get("cameras") or []],
         "can_control": control in (None, "direct", "ha"),
+        # room/group set in 3D-PrintDash (name), None = none
+        "room": (room_names or {}).get(st.get("room")) or None,
         "web_url": st.get("web_url"),   # web interface of the printer (Fluidd, Mainsail …), None = none
+        # something lies on the plate after a print until it is confirmed (POST /api/printers/<id>/plate_clear)
+        "plate_busy": bool(st.get("plate_busy")),
         # filament dryer at the printer (Flashforge VDS with OpenCreator): chambers with state, temperature,
         # humidity and minutes left; None = no dryer
         "dryer": [{"id": c.get("id"), "state": c.get("state"), "temperature": c.get("temp"),
@@ -111,13 +115,32 @@ def _printer(st: dict, cam_names: dict | None = None) -> dict:
 def summary(state: dict, version: str, inventory: dict | None = None, instance_id: str = "") -> dict:
     cams = state.get("cameras") or []
     names = {c.get("id"): c.get("name") for c in cams}
+    rooms = {r.get("id"): r.get("name") for r in state.get("room_groups") or [] if r.get("name")}
     out = {"api": API_VERSION, "version": version, "instance": instance_id,
-           "printers": [_printer(p, names) for p in state.get("printers") or []],
+           "printers": [_printer(p, names, rooms) for p in state.get("printers") or []],
            # external cameras not assigned to a printer
            "cameras": [{"id": c.get("id"), "name": c.get("name") or c.get("id")}
                        for c in cams if not c.get("printer_id")]}
+    out["farm"] = farm(out["printers"])
     if inventory is not None:
         out["filament"] = inventory
+    return out
+
+
+def farm(printers: list) -> dict:
+    """All printers at a glance: «ok» or «attention» (plate to clear, error, paused, offline)."""
+    count = lambda cond: sum(1 for p in printers if cond(p))  # noqa: E731
+    out = {
+        "printing": count(lambda p: p["state"] in ("printing", "preparing")),
+        "plate_busy": count(lambda p: p["plate_busy"]),
+        "error": count(lambda p: bool(p["error"]) or p["state"] in ("error", "failed")),
+        "paused": count(lambda p: p["state"] == "paused"),
+        "offline": count(lambda p: not p["online"]),
+        "ready": count(lambda p: p["online"] and not p["plate_busy"] and not p["error"]
+                       and p["state"] in ("idle", "finished", "cancelled")),
+        "total": len(printers),
+    }
+    out["status"] = "attention" if out["plate_busy"] or out["error"] or out["paused"] else "ok"
     return out
 
 

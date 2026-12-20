@@ -221,6 +221,7 @@ const SYMBOLS = {
   back: `<path d="M19 12H5M11 6l-6 6 6 6"/>`,
   close: `<path d="M6 6l12 12M18 6 6 18"/>`,
   check: `<path class="a" d="M5 12.5l4.5 4.5L19 7"/>`,
+  reprint: `<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path class="a" d="M19.5 4v4.5H15"/>`,
   arrowRight: `<path d="M5 12h14M13 6l6 6-6 6"/>`,
   web: `<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17"/><path class="a" d="M12 3.5c2.4 2.5 3.5 5.3 3.5 8.5s-1.1 6-3.5 8.5c-2.4-2.5-3.5-5.3-3.5-8.5s1.1-6 3.5-8.5z"/>`,
   arrowUp: `<path d="M12 19V5M6 11l6-6 6 6"/>`,
@@ -238,6 +239,7 @@ const SYMBOLS = {
   pencil: `<path d="M4 20l1-4.5L15.5 5a2.1 2.1 0 0 1 3 3L8 18.5z"/><path class="a" d="M13.5 7l3 3"/>`,
   flask: `<path class="af" fill="currentColor" fill-opacity=".35" stroke="none" d="M7.6 14.5h8.8l2.6 4a1.5 1.5 0 0 1-1.3 2.2H6.3A1.5 1.5 0 0 1 5 18.5z"/><path d="M9 3.5h6M10.5 3.5v5.5L5 18.5a1.5 1.5 0 0 0 1.3 2.2h11.4a1.5 1.5 0 0 0 1.3-2.2L13.5 9V3.5"/><path class="a" d="M7.6 14.5h8.8"/>`,
   warning: `<path d="M10.3 4.5a2 2 0 0 1 3.4 0l7.5 13a2 2 0 0 1-1.7 3H4.5a2 2 0 0 1-1.7-3z"/><path class="a" d="M12 9.5v4.5M12 17.3v.01"/>`,
+  locate: `<circle cx="12" cy="12" r="7.5"/><circle class="a" cx="12" cy="12" r="2.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>`,
 };
 
 // own colour of each symbol for the "colour" variant (accent parts only); readable on light and dark
@@ -478,7 +480,7 @@ function showView(name) {
   $$(".tabs button").forEach((b) => b.classList.toggle("active", b.dataset.view === name));
   $$(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${name}`));
   history.replaceState(null, "", `#${name}`);
-  if (name === "overview") { cards.clear(); $("#printer-grid").innerHTML = ""; renderOverview(); }
+  if (name === "overview") { cards.clear(); roomHeads.clear(); $("#printer-grid").innerHTML = ""; renderOverview(); }
   renderSysbar();
   if (name === "cameras") renderCameras();
   if (name === "history") loadHistory();
@@ -648,16 +650,54 @@ function roomTitle(it, lim) {
     default: return "";
   }
 }
+const roomChip = (it, lim) => el("span", { class: `sensor${it.level ? " " + it.level : ""}`, title: roomTitle(it, lim) },
+  roomIcon(it), " ", roomValue(it));
 function renderRooms() {
   const bar = $("#roombar");
-  const rooms = lastState?.rooms || [];
+  // rooms shown as a group heading carry their climate there
+  const inGroups = roomGroupsActive() ? new Set((lastState?.printers || []).map((p) => p.room)) : new Set();
+  const rooms = (lastState?.rooms || []).filter((r) => !inGroups.has(r.id));
   bar.hidden = !rooms.length;
   if (!rooms.length) { bar.replaceChildren(); return; }
   bar.replaceChildren(...rooms.map((r) => el("div", { class: "room" },
     el("b", { class: "room-name" }, r.name || t("Raum")),
-    ...r.items.map((it) => el("span", { class: `sensor${it.level ? " " + it.level : ""}`, title: roomTitle(it, r.limits) },
-      roomIcon(it), " ", roomValue(it))))));
+    ...r.items.map((it) => roomChip(it, r.limits)))));
 }
+
+/* rooms / groups: printers with a room (settings of the printer) are grouped under a heading in the
+   overview, the farm view and the cameras; can be switched off per browser */
+let roomGrouping = (() => { try { return localStorage.getItem("pd-room-groups") !== "off"; } catch { return true; } })();
+let roomCollapsed = (() => {
+  try { return new Set(JSON.parse(localStorage.getItem("pd-room-collapsed") || "[]")); } catch { return new Set(); }
+})();
+const roomHeads = new Map();  // overview: room id -> heading
+function roomGroupsAvailable() {
+  const groups = lastState?.room_groups || [];
+  return groups.length > 0 && (lastState?.printers || []).some((p) => p.room && groups.some((g) => g.id === p.room));
+}
+function roomGroupsActive() { return roomGrouping && roomGroupsAvailable(); }
+// [{id, name, items}] in the order of the rooms in the settings, everything without a room last
+function groupByRoom(items, roomOf) {
+  const out = (lastState?.room_groups || []).map((g) => ({ id: g.id, name: g.name || t("Raum"), items: [] }));
+  const rest = { id: "", name: t("Ohne Raum"), items: [] };
+  for (const it of items) (out.find((g) => g.id === roomOf(it)) || rest).items.push(it);
+  return [...out, rest].filter((g) => g.items.length);
+}
+function toggleRoom(id) {
+  if (roomCollapsed.has(id)) roomCollapsed.delete(id); else roomCollapsed.add(id);
+  try { localStorage.setItem("pd-room-collapsed", JSON.stringify([...roomCollapsed])); } catch { /* private mode */ }
+}
+function roomHead(g, onToggle) {
+  const climate = (lastState?.rooms || []).find((r) => r.id === g.id);
+  const collapsed = roomCollapsed.has(g.id);
+  return el("div", { class: `room-head${collapsed ? " collapsed" : ""}`, "data-room": g.id },
+    el("button", { type: "button", class: "room-toggle", "aria-expanded": String(!collapsed),
+      title: collapsed ? t("Aufklappen") : t("Zuklappen"), onclick: () => { toggleRoom(g.id); onToggle(); } },
+      el("span", { class: "room-chev", "aria-hidden": "true" }, "▾"), el("b", {}, g.name), el("span", { class: "room-count" }, String(g.items.length))),
+    climate?.items.length ? el("div", { class: "room-climate" }, ...climate.items.map((it) => roomChip(it, climate.limits))) : null);
+}
+const roomHeadKey = (g) => JSON.stringify([g.name, g.items.length, roomCollapsed.has(g.id),
+  ((lastState?.rooms || []).find((r) => r.id === g.id)?.items || []).map((it) => [it.value, it.level])]);
 
 // layout of the overview (per browser): "compact" = cards as before, "detailed" = wide card with the values on
 // the camera image and the filament slots as large spools, "farm" = many narrow cards with only camera, progress
@@ -700,6 +740,8 @@ function renderOverviewTools() {
     for (const b of box.querySelectorAll(".seg-btn[data-size]")) b.classList.toggle("active", b.dataset.size === overviewSize);
     for (const b of box.querySelectorAll(".seg-btn[data-sim]")) b.classList.toggle("active", Number(b.dataset.sim) === simCards);
     box.querySelector(".seg.sizes").hidden = overviewLayout !== "compact";
+    box.querySelector(".seg.rooms").hidden = !roomGroupsAvailable();
+    box.querySelector(".seg-btn[data-rooms]").classList.toggle("active", roomGrouping);
     const sim = box.querySelector(".seg.sim");
     if (sim) sim.hidden = !lastState?.test_build;
     return;
@@ -714,6 +756,13 @@ function renderOverviewTools() {
           renderOverview();
         } }, String(n)))));
   }
+  box.append(el("div", { class: "seg rooms", role: "group", "aria-label": t("Räume"), hidden: !roomGroupsAvailable() },
+    el("button", { type: "button", class: `seg-btn std${roomGrouping ? " active" : ""}`, "data-rooms": "1",
+      title: t("Drucker nach Raum gruppieren"), onclick: () => {
+        roomGrouping = !roomGrouping;
+        try { localStorage.setItem("pd-room-groups", roomGrouping ? "on" : "off"); } catch { /* private mode */ }
+        renderOverview();
+      } }, t("Räume"))));
   box.append(el("div", { class: "seg sizes", role: "group", "aria-label": t("Kartengrösse"), hidden: overviewLayout !== "compact" },
     ...OVERVIEW_SIZES.map(([key, label]) => el("button", { type: "button", class: `seg-btn std${key === overviewSize ? " active" : ""}`,
       "data-size": key, onclick: () => {
@@ -743,15 +792,42 @@ function renderOverview() {
   for (const [id, c] of cards) {
     if (!ids.has(id)) { detachCameras(c.node); c.node.remove(); cards.delete(id); }
   }
-  for (const p of printers) {
-    let c = cards.get(p.id);
-    if (!c) {
-      c = buildCard(p);
-      cards.set(p.id, c);
-      grid.append(c.node);
+  const active = roomGroupsActive();
+  const groups = active ? groupByRoom(printers, (p) => p.room) : [{ id: null, items: printers }];
+  const heads = new Set();
+  let order = 0;
+  for (const g of groups) {
+    if (g.id !== null) {
+      heads.add(g.id);
+      const key = roomHeadKey(g);
+      let h = roomHeads.get(g.id);
+      if (!h || h.dataset.key !== key) {
+        const fresh = roomHead(g, renderOverview);
+        fresh.dataset.key = key;
+        if (h) h.replaceWith(fresh); else grid.append(fresh);
+        roomHeads.set(g.id, h = fresh);
+      }
+      h.style.order = order++;
     }
-    updateCard(c, p);
+    const collapsed = g.id !== null && roomCollapsed.has(g.id);
+    for (const p of g.items) {
+      let c = cards.get(p.id);
+      if (!c) {
+        c = buildCard(p);
+        cards.set(p.id, c);
+        grid.append(c.node);
+      }
+      c.node.style.order = order++;
+      c.node.classList.toggle("grp-hidden", collapsed);
+      if (collapsed) {
+        // folded room: stop its cameras, they connect again when it is opened
+        if (c.camKey !== "~folded") { detachCameras(c.node); c.camKey = "~folded"; }
+        continue;
+      }
+      updateCard(c, p);
+    }
   }
+  for (const [id, h] of roomHeads) if (!heads.has(id)) { h.remove(); roomHeads.delete(id); }
 }
 
 function buildCard(p) {
@@ -1045,6 +1121,20 @@ function updateCardRest(c, p) {
       "HMS ", el("a", { href: h.url, target: "_blank", rel: "noopener" }, h.code)));
   }
   if (p.cmd_message) c.alerts.append(el("div", { class: "alert warn" }, p.cmd_message));
+  if (p.plate_busy) {
+    c.alerts.append(el("div", { class: "alert plate-busy" }, el("span", {}, t("Platte belegt – bitte räumen")),
+      el("button", { type: "button", class: "btn mini", onclick: async (e) => {
+        e.stopPropagation();
+        e.currentTarget.disabled = true;
+        try {
+          await api(`api/printers/${encodeURIComponent(p.id)}/plate_clear`, { method: "POST" });
+          p.plate_busy = false;
+          const lp = lastState?.printers.find((x) => x.id === p.id);
+          if (lp) lp.plate_busy = false;
+          updateCardRest(c, p);
+        } catch (err) { toast(err.message, "bad"); }
+      } }, sym("check"), " ", t("Geräumt"))));
+  }
   const dueTasks = (p.maintenance || []).filter((m) => m.due);
   if (dueTasks.length) c.alerts.append(el("div", { class: "alert warn" }, sym("wrench", { due: true }), " ", t("Wartung fällig: {0}", dueTasks.map((m) => maintName(m.id)).join(", "))));
   if (p.timelapse && ACTIVE.includes(p.state)) {
@@ -1071,6 +1161,7 @@ function updateCardRest(c, p) {
     c.actions.innerHTML = "";
     const canControl = p.online && p.state !== "off";
     if (p.power) c.actions.append(powerBtn(p));
+    if (lastState?.test_build && !p.simOf) c.actions.append(testSimBtn(p));
     if (p.state === "off") return;
     if (p.control === "monitor") {
       if (p.light !== null) {
@@ -1193,6 +1284,64 @@ function openPrintDialog(printerId) {
   }
 }
 
+// TEST VERSION ONLY: fake a print end / plate state (button «Test» on the card)
+function testSimBtn(p) {
+  return el("button", { class: "btn test-sim", type: "button", title: t("Test: Druck simulieren"), onclick: (e) => {
+    e.stopPropagation();
+    const name = el("input", { type: "text", class: "ask-input", placeholder: t("Letzte Datei dieses Druckers"), list: `sim-files-${p.id}` });
+    // files that really are on the printer: pick one so «print again» finds it
+    const files = el("datalist", { id: `sim-files-${p.id}` });
+    const fileHint = el("span", { class: "hint" }, t("Dateien auf dem Drucker werden geladen …"));
+    api(`api/test/${encodeURIComponent(p.id)}/files`).then((r) => {
+      files.replaceChildren(...(r.files || []).map((f) => el("option", { value: f })));
+      fileHint.textContent = r.files?.length ? t("{0} Dateien auf dem Drucker – ins Feld klicken zum Auswählen.", r.files.length)
+        : t("Keine Dateien auf dem Drucker gefunden.");
+      if (r.folders) {  // what the printer reports per folder (test help)
+        fileHint.append(el("pre", { class: "test-folders" }, Object.entries(r.folders).map(([f, v]) =>
+          `${f}: ${Array.isArray(v) ? (v.length ? v.join(", ") : "(leer)") : v}`).join("\n")));
+      }
+    }).catch((err) => { fileHint.textContent = err.message; });
+    const run = async (action) => {
+      dlg.close();
+      try {
+        await api(`api/test/${encodeURIComponent(p.id)}/simulate`, { method: "POST",
+          headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, filename: name.value }) });
+        toast(t("Simuliert"), "ok");
+      } catch (err) { toast(err.message, "bad"); }
+    };
+    const b = (label, action, cls = "") => el("button", { type: "button", class: `btn ${cls}`, onclick: () => run(action) }, label);
+    const dlg = el("dialog", { class: "ask-dialog" }, el("div", { class: "dialog-body" },
+      el("p", { class: "ask-text" }, el("b", {}, t("Test: {0}", p.name))),
+      el("p", { class: "hint" }, t("Nur in der Test-Version. Ein simuliertes Druckende erscheint in der Historie (mit «Erneut drucken») und setzt «Platte belegt».")),
+      el("label", { class: "field" }, el("span", {}, t("Datei")), name, files, fileHint),
+      el("div", { class: "row-btns test-sim-btns" },
+        b(t("Druck fertig"), "finished", "primary"), b(t("Druck fehlgeschlagen"), "failed"), b(t("Druck abgebrochen"), "cancelled")),
+      el("div", { class: "row-btns test-sim-btns" },
+        b(t("Platte belegt"), "plate_busy"), b(t("Platte frei (wie Druckstart)"), "plate_clear")),
+      el("div", { class: "row-btns ask-btns" }, el("button", { type: "button", class: "btn", onclick: () => dlg.close() }, t("Schliessen")))));
+    dlg.addEventListener("close", () => dlg.remove());
+    document.body.append(dlg);
+    dlg.showModal();
+  } }, sym("flask"), " ", t("Test"));
+}
+
+// print again from the history: the file is read back from the printer, then the normal print dialog
+async function reprintJob(j) {
+  const p = lastState?.printers.find((x) => x.id === j.printer_id);
+  if (!p) return;
+  const dlg = $("#print-dialog");
+  $("#print-title").textContent = t("Erneut drucken – {0}", p.name);
+  const content = $("#print-content");
+  content.replaceChildren(el("div", { class: "note" }, t("Datei wird vom Drucker geladen …")));
+  dlg.showModal();
+  try {
+    const info = await api(`api/history/${j.id}/reprint`, { method: "POST" });
+    if (dlg.open) showPrintOptions(p, info, content, dlg);
+  } catch (e) {
+    content.replaceChildren(el("div", { class: "alert" }, e.message));
+  }
+}
+
 function showPrintOptions(p, info, content, dlg) {
   content.innerHTML = "";
   content.append(el("div", {}, el("strong", {}, info.name), el("span", { class: "note" }, `  ${(info.size / 1048576).toFixed(1)} MB`)));
@@ -1205,7 +1354,7 @@ function showPrintOptions(p, info, content, dlg) {
     if (!sliced.length) {
       content.append(el("div", { class: "alert" }, t("Diese .3mf enthält keinen G-Code. Bitte im Slicer „Druckplatte geslict exportieren“ (Export plate sliced file) verwenden.")));
     } else {
-      opts.plate = sliced[0].index;
+      opts.plate = (info.plate && sliced.find((pl) => pl.index === info.plate)?.index) || sliced[0].index;
       const plates = el("div", { class: "plates" });
       for (const pl of info.plates) {
         const node = el("div", { class: `plate${pl.sliced ? "" : " disabled"}${pl.index === opts.plate ? " active" : ""}` },
@@ -1283,8 +1432,10 @@ function showPrintOptions(p, info, content, dlg) {
 /* ---------- cameras view ---------- */
 let camerasKey = "";
 function camerasStateKey() {
-  return (lastState?.cameras || []).map((cam) => cam.id + ":" +
-    camPausedText(lastState.printers.find((p) => p.id === cam.printer_id), cam.id)).join("|");
+  const room = (cam) => (roomGroupsActive() ? (lastState.printers.find((p) => p.id === cam.printer_id)?.room || "") : "");
+  return (lastState?.cameras || []).map((cam) => cam.id + ":" + room(cam) + ":" +
+    camPausedText(lastState.printers.find((p) => p.id === cam.printer_id), cam.id)).join("|") +
+    (roomGroupsActive() ? "|" + JSON.stringify(lastState.room_groups) + [...roomCollapsed].join(",") : "");
 }
 // small legend of the brand colours (only the brands of the configured printers)
 function renderBrandLegend(node) {
@@ -1301,14 +1452,20 @@ function renderCameras() {
   grid.innerHTML = "";
   const cams = lastState?.cameras || [];
   $("#empty-cameras").hidden = cams.length > 0;
-  for (const cam of cams) {
-    const box = el("div", { class: "cam" });
-    box.addEventListener("click", () => openCamOverlay(cam.id, cam.name));
-    const printer = lastState.printers.find((p) => p.id === cam.printer_id);
-    grid.append(el("div", { class: `cam-tile${printer ? ` brand-${brandOf(printer)}` : ""}` }, box,
-      el("div", { class: "label" }, el("strong", {}, cam.name),
-        printer && printer.name !== cam.name ? el("span", {}, printer.name) : null)));
-    showCamera(box, printer, cam.id);
+  const printerOf = (cam) => lastState.printers.find((p) => p.id === cam.printer_id);
+  const groups = roomGroupsActive() ? groupByRoom(cams, (cam) => printerOf(cam)?.room || "") : [{ id: null, items: cams }];
+  for (const g of groups) {
+    if (g.id !== null) grid.append(roomHead(g, renderCameras));
+    if (g.id !== null && roomCollapsed.has(g.id)) continue;  // folded: no stream
+    for (const cam of g.items) {
+      const box = el("div", { class: "cam" });
+      box.addEventListener("click", () => openCamOverlay(cam.id, cam.name));
+      const printer = printerOf(cam);
+      grid.append(el("div", { class: `cam-tile${printer ? ` brand-${brandOf(printer)}` : ""}` }, box,
+        el("div", { class: "label" }, el("strong", {}, cam.name),
+          printer && printer.name !== cam.name ? el("span", {}, printer.name) : null)));
+      showCamera(box, printer, cam.id);
+    }
   }
 }
 
@@ -1379,6 +1536,8 @@ async function loadHistory() {
         j.error ? el("div", { class: "err" }, j.error) : null),
       el("div", { class: "right" },
         el("span", { class: `badge ${j.status === "running" ? "printing" : j.status}` }, STATE_LABEL[j.status] || j.status),
+        j.reprint ? el("button", { class: "icon-btn", title: t("Erneut drucken"), "aria-label": t("Erneut drucken"),
+          onclick: () => reprintJob(j) }, sym("reprint")) : null,
         j.timelapse ? el("button", { class: "icon-btn", title: t("Zeitraffer ansehen"), "aria-label": t("Zeitraffer ansehen"),
           onclick: () => openVideoOverlay(`api/history/${j.id}/timelapse.mp4`, j.filename || "", j.id, loadHistory) }, sym("film")) : null,
         j.timelapse ? el("a", { class: "icon-btn", href: `api/history/${j.id}/timelapse.mp4?download=1`, download: "",
@@ -1585,11 +1744,11 @@ function renderSettings() {
   /* room climate */
   if (!draft.rooms) draft.rooms = [];
   const rSec = el("div", { class: "settings-section" },
-    el("h3", {}, t("Raumklima")),
-    el("p", { class: "hint" }, t("Optional: Sensoren aus Home Assistant für den Raum, in dem die Drucker stehen, z. B. ein Luftqualitäts-Sensor. Die Werte erscheinen oben in der Übersicht und werden gelb bzw. rot, wenn es zu feucht wird oder die Luft schlecht ist. Jeder Sensor ist optional.")));
+    el("h3", {}, t("Räume und Raumklima")),
+    el("p", { class: "hint" }, t("Räume, in denen die Drucker stehen. Beim Drucker lässt sich ein Raum wählen: Übersicht, Farm-Ansicht und Kameras werden dann nach Raum gruppiert. Optional mit Sensoren aus Home Assistant, z. B. einem Luftqualitäts-Sensor. Die Werte erscheinen beim Raum und werden gelb bzw. rot, wenn es zu feucht wird oder die Luft schlecht ist. Jeder Sensor ist optional.")));
   for (const room of draft.rooms) rSec.append(roomItem(room));
   rSec.append(el("div", { class: "row-btns" },
-    el("button", { class: "btn", onclick: () => { draft.rooms.push({ id: "", name: t("Druckraum") }); renderSettings(); } }, t("+ Raum"))));
+    el("button", { class: "btn", onclick: () => { draft.rooms.push({ id: newRoomId(), name: t("Druckraum") }); renderSettings(); } }, t("+ Raum"))));
   root.append(rSec);
 
   /* notifications */
@@ -1630,7 +1789,9 @@ function renderSettings() {
       field("Sprache / Language", draft.ui, "language", { options: [["", t("Automatisch (Browsersprache)")],
         ...Object.entries(LANGUAGES)], hint: t("Gilt auch für Benachrichtigungen.") }),
       field(t("Systemauslastung unten in der Übersicht anzeigen"), draft.ui, "show_system", { type: "checkbox",
-        hint: t("CPU, RAM, freier Speicher und Temperaturen des Rechners, auf dem 3D-PrintDash läuft.") })),
+        hint: t("CPU, RAM, freier Speicher und Temperaturen des Rechners, auf dem 3D-PrintDash läuft.") }),
+      field(t("Nach dem Druck «Platte räumen» bestätigen"), (draft.farm ??= { plate_check: true }), "plate_check", { type: "checkbox",
+        hint: t("Nach jedem Druck zeigt die Karte «Platte belegt», bis du «Geräumt» drückst. Praktisch bei mehreren Druckern.") })),
     designFields());
   root.append(g);
   root.append(backupSection());
@@ -1652,7 +1813,8 @@ function renderSettings() {
   put("cameras", "Externe Kameras", "Bildrate und Grösse", "Zeitraffer");
   put("notify", "Benachrichtigungen");
   put("filament", "Filament & Preise");
-  put("general", "Allgemein", "Raumklima", "Datensicherung");
+  put("general", "Allgemein", "Räume und Raumklima", "Datensicherung");
+  panes.general.append(appInstallSection());
   for (const s of root.children) panes.general.append(s);  // anything not sorted yet stays visible
   panes.about.append(aboutSection(), haIntegrationSection());
 
@@ -1669,6 +1831,42 @@ function showSettingsTab(tab) {
   for (const p of document.querySelectorAll(".settings-pane")) p.hidden = p.dataset.pane !== tab;
   const bar = $("#settings .savebar");
   if (bar) bar.hidden = tab === "about";
+}
+
+/* installable app (PWA): Chrome/Edge offer the install dialog only over HTTPS */
+let installPrompt = null;
+window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installPrompt = e; });
+window.addEventListener("appinstalled", () => { installPrompt = null; });
+function appInstallSection() {
+  const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const ingress = !!lastState?.auth?.ingress;
+  const sec = el("div", { class: "settings-section" }, el("h3", {}, t("Als App installieren")),
+    el("p", { class: "hint" }, t("Eigenes Fenster und Symbol auf dem PC oder Handy, ohne Browserleiste. Alles bleibt lokal.")));
+  const hint = (txt) => sec.append(el("p", { class: "hint" }, txt));
+  if (standalone) { hint(t("3D-PrintDash läuft bereits als App.")); return sec; }
+  if (installPrompt && !ingress) {
+    sec.append(el("div", { class: "row-btns" }, el("button", { class: "btn primary", type: "button", onclick: async () => {
+      const p = installPrompt; installPrompt = null;
+      await p.prompt();
+      renderSettings();
+    } }, t("Installieren"))));
+    return sec;
+  }
+  const addr = ingress ? "http://<IP>:<Port>" : location.origin + location.pathname.replace(/[^/]*$/, "");
+  if (ios) {
+    sec.append(el("ol", { class: "hint install-steps" },
+      el("li", {}, t("3D-PrintDash direkt öffnen:"), " ", el("code", {}, addr)),
+      el("li", {}, t("Safari: Teilen-Knopf → «Zum Home-Bildschirm»."))));
+  } else {
+    sec.append(el("ol", { class: "hint install-steps" },
+      el("li", {}, t("3D-PrintDash direkt öffnen (nicht über die HA-Seitenleiste):"), " ", el("code", {}, addr)),
+      el("li", {}, t("Chrome: oben rechts auf ⋮ → «Streamen, speichern und teilen» → «Seite als App installieren…». Ältere Versionen: «Weitere Tools» → «Verknüpfung erstellen» und «Als Fenster öffnen» anhaken.")),
+      el("li", {}, t("Edge: oben rechts auf ⋯ → «Apps» → «Diese Seite als App installieren».")),
+      el("li", {}, t("Handy (Android): Chrome-Menü → «Zum Startbildschirm hinzufügen»."))));
+  }
+  hint(t("Die App öffnet immer diese Adresse, funktioniert also nur im Heimnetz (oder über VPN). Unterwegs 3D-PrintDash über die Home-Assistant-Seitenleiste öffnen."));
+  return sec;
 }
 
 /* about: version and links (GitHub, Discord, report a problem) */
@@ -2264,6 +2462,29 @@ function amsSensorFields(p) {
 const openMore = new WeakSet();  // printers whose "more options" are unfolded (kept while the settings are redrawn)
 const PRINTER_TYPE_NAMES = { bambu: "Bambu Lab (LAN)", moonraker: "Klipper / Moonraker", creality: "Creality", elegoo: "Elegoo Centauri Carbon 2" };
 
+// id for a new room, so printers can be assigned before saving (8 hex digits like the server)
+const newRoomId = () => Array.from({ length: 8 }, () => Math.floor(Math.random() * 16).toString(16)).join("");
+// room of the printer (groups in the overview, farm view and cameras)
+function roomField(p) {
+  const rooms = (draft.rooms || []).filter((r) => r.id);
+  const opts = [["", t("– kein Raum –")], ...rooms.map((r) => [r.id, r.name || t("Raum")])];
+  if (p.room && !rooms.some((r) => r.id === p.room)) p.room = "";
+  return field(t("Raum"), p, "room", { options: opts,
+    hint: rooms.length ? t("Gruppiert die Übersicht und die Kameras nach Raum.") : t("Räume unter Allgemein → «Räume und Raumklima» anlegen.") });
+}
+
+// place in the farm: shelf / level (from the bottom) / slot (from the left), shown in the details
+function placeFields(p) {
+  const num = (label, key) => {
+    const inp = el("input", { type: "number", min: 1, max: 99, step: 1, value: p[key] ?? "", placeholder: "–" });
+    inp.addEventListener("input", () => { const n = parseInt(inp.value, 10); p[key] = n > 0 ? n : ""; });
+    return el("label", { class: "field place-num" }, el("span", {}, label), inp);
+  };
+  return el("div", { class: "field place-fields" }, el("span", {}, t("Standort in der Farm")),
+    el("div", { class: "place-row" }, num(t("Regal"), "shelf"), num(t("Ebene"), "level"), num(t("Platz"), "slot")),
+    el("small", { class: "hint" }, t("Ebene von unten, Platz von links gezählt. Leer lassen = freier Platz wird automatisch gewählt.")));
+}
+
 function printerItem(p) {
   const remove = el("button", { class: "btn danger", onclick: async () => {
     if (!(await uiConfirm(t("„{0}“ entfernen?", p.name), { danger: true, ok: t("Entfernen") }))) return;
@@ -2456,6 +2677,9 @@ function printerItem(p) {
         for (const sn of r.sensors || []) csel.append(el("option", { value: sn, selected: sn === ccur }, sn));
       } }, t("Verbindung testen")), result), camInfo);
   }
+  // room right after the name
+  const nameField = item.querySelector(".pgroup .fields > .field");
+  if (nameField) nameField.after(roomField(p), placeFields(p));
   return item;
 }
 
@@ -2546,6 +2770,57 @@ function saveDefaultLayout() {
 }
 
 const detailOpen = new Set();  // folded sections of the printer details that are open
+// details → «Farm»: place on the shelves, «Find» (light blinks), «learn the empty bed»
+function farmControls(d, p) {
+  const key = JSON.stringify([p.place, p.light !== null && p.light !== undefined, p.bed_ref, p.cameras?.length > 0, lastState?.plate_check]);
+  if (d.farmKey === key) return;
+  d.farmKey = key;
+  const box = d.farmBox;
+  const pl = p.place;
+  const rows = [];
+  rows.push(el("div", { class: "farm-row" }, el("span", { class: "note" }, t("Standort")),
+    el("span", {}, pl ? [pl.shelf && `${t("Regal")} ${pl.shelf}`, pl.level && `${t("Ebene")} ${pl.level}`, pl.slot && `${t("Platz")} ${pl.slot}`]
+      .filter(Boolean).join(" · ") : t("nicht gesetzt (Einstellungen → Drucker)"))));
+  const btns = el("div", { class: "row-btns" });
+  if (p.light !== null && p.light !== undefined) {
+    btns.append(el("button", { class: "btn", type: "button", title: t("Das Licht blinkt ein paar Sekunden"), onclick: async (e) => {
+      const b = e.currentTarget; b.disabled = true;
+      try { await api(`api/printers/${encodeURIComponent(p.id)}/locate`, { method: "POST" }); toast(t("Licht blinkt …"), "ok"); }
+      catch (err) { toast(err.message, "bad"); }
+      setTimeout(() => { b.disabled = false; }, 8000);
+    } }, sym("locate"), " ", t("Finden")));
+  }
+  if (p.cameras?.length) {
+    btns.append(el("button", { class: "btn", type: "button", onclick: async (e) => {
+      const b = e.currentTarget;
+      if (!await uiConfirm(t("Ist die Druckplatte jetzt leer und das Licht an? Die Kamera merkt sich dieses Bild."))) return;
+      b.disabled = true;
+      try { await api(`api/printers/${encodeURIComponent(p.id)}/bed/learn`, { method: "POST" }); toast(t("Leeres Bett eingelernt"), "ok"); d.farmKey = null; }
+      catch (err) { toast(err.message, "bad"); }
+      b.disabled = false;
+    } }, sym("check"), " ", p.bed_ref ? t("Leeres Bett neu einlernen") : t("Leeres Bett einlernen")));
+    if (p.bed_ref) {
+      btns.append(el("button", { class: "btn", type: "button", onclick: async () => {
+        try {
+          const r = await api(`api/printers/${encodeURIComponent(p.id)}/bed/check`);
+          toast(r.empty ? t("Platte sieht leer aus ({0} / {1})", r.score, r.limit) : t("Auf der Platte liegt etwas ({0} / {1})", r.score, r.limit), r.empty ? "ok" : "");
+        } catch (err) { toast(err.message, "bad"); }
+      } }, t("Jetzt prüfen")),
+      el("button", { class: "btn", type: "button", onclick: async () => {
+        if (!await uiConfirm(t("Eingelerntes Bild des leeren Betts löschen?"), { danger: true })) return;
+        try { await api(`api/printers/${encodeURIComponent(p.id)}/bed`, { method: "DELETE" }); d.farmKey = null; } catch (err) { toast(err.message, "bad"); }
+      } }, t("Löschen")));
+    }
+  }
+  rows.push(btns);
+  if (p.cameras?.length) {
+    rows.push(el("p", { class: "hint" }, p.bed_ref
+      ? t("Nach einem Druck prüft die Kamera alle 30 Sekunden, ob die Platte wieder leer ist, und setzt «Platte belegt» dann selbst zurück.")
+      : t("Einlernen: Mit leerer Platte und eingeschaltetem Licht drücken. Danach erkennt die Kamera nach einem Druck selbst, wann die Platte geräumt ist.")));
+  }
+  box.replaceChildren(...rows);
+}
+
 function openDetail(pid) {
   const p = lastState?.printers.find((x) => x.id === pid);
   if (!p) return;
@@ -2608,6 +2883,7 @@ function openDetail(pid) {
         d.filsSec = section(t("Filament"), d.slots),
         d.dryerSec = section(el("span", {}, t("Filamenttrockner"), " ", el("span", { class: "tag" }, t("experimentell"))), d.dryerBox = el("div")),
         section(t("Steuerung"), d.actions),
+        d.farmSec = section(t("Farm"), d.farmBox = el("div", { class: "farm-box" })),
         d.maintSec = foldSec(t("Wartung"), d.maintSum = el("span", { class: "note" }), d.maint = el("div", { class: "maint-list" })),
         foldSec(t("Letzte Drucke"), d.jobsSum = el("span", { class: "note" }), d.jobs),
         foldSec(t("Gerät"), d.infoSum = el("span", { class: "note" }), d.info))),
@@ -2645,6 +2921,7 @@ function renderDetail() {
   d.filsSec.hidden = !p.filaments.length && !p.dryer;
   buildSlots(d.slots, p);
   dryerControls(d, p);
+  farmControls(d, p);
   // progress in % and the time values as tiles
   const hasProg = p.progress !== null && p.progress !== undefined;
   d.pct.textContent = hasProg ? `${Math.round(p.progress)} %` : "";

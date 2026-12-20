@@ -71,6 +71,20 @@ class BasePrinter:
     async def send_file(self, path: str, filename: str, opts: dict):
         raise NotImplementedError
 
+    # print again from the history: the file is read back from the printer and goes through the normal
+    # print dialog (plate, AMS mapping, options). Printers that can do it set can_reprint = True.
+    can_reprint = False
+
+    async def fetch_print_file(self, filename: str, dest: str) -> tuple[str, int | None]:
+        """Copy the print file of an earlier job from the printer to dest.
+        Returns (file name, plate or None). Raises PrinterError if the file is gone."""
+        from ..i18n import t
+        raise PrinterError(t("Erneut drucken ist bei diesem Drucker nicht möglich."))
+
+    async def list_print_files(self) -> list[str]:
+        """Print files on the printer (only for the test helper)."""
+        return []
+
     async def fetch_job_meta(self, st: dict) -> dict | None:
         """Preview image and filament estimate for the current job:
         {"thumb": bytes, "thumb_type": str, "weight_g": float, "length_m": float}"""
