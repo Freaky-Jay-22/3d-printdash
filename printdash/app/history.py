@@ -6,11 +6,40 @@ import threading
 import time
 
 from .config import DATA_DIR
+from .timelapse import ROOTS as VIDEO_ROOTS
 
 DB_PATH = os.path.join(DATA_DIR, "history.db")
 SNAP_DIR = os.path.join(DATA_DIR, "snapshots")
 
 _lock = threading.Lock()
+
+
+def _inside(path: str, root: str) -> bool:
+    """True if `path` (symlinks resolved) lies inside the folder `root`."""
+    real, base = os.path.realpath(path), os.path.realpath(root)
+    return real.startswith(base.rstrip(os.sep) + os.sep)
+
+
+def _snap_file(name) -> str | None:
+    """Full path of a snapshot/preview file name from the database, or None.
+
+    The database can come from a restored backup, so the stored name is not
+    trusted: only a plain file name inside the snapshot folder is accepted."""
+    if not isinstance(name, str) or not name or os.path.basename(name) != name:
+        return None
+    path = os.path.join(SNAP_DIR, name)
+    return path if _inside(path, SNAP_DIR) else None
+
+
+def _video_file(path) -> str | None:
+    """A timelapse path from the database, or None if it is not an .mp4 file in
+    one of the timelapse storages (data / media / share). Same reason as above:
+    a restored backup must not be able to point at /data/config.json or similar."""
+    if not isinstance(path, str) or not path.lower().endswith(".mp4"):
+        return None
+    if not any(_inside(path, root) for root in VIDEO_ROOTS.values()):
+        return None
+    return path
 
 
 def _conn():
@@ -119,7 +148,8 @@ def list_jobs(limit=300, printer_id=None):
         rows = [dict(r) for r in c.execute(sql, args).fetchall()]
     for r in rows:
         # the browser only needs to know whether a video exists (not where it is stored)
-        r["timelapse"] = bool(r.get("timelapse") and os.path.exists(r["timelapse"]))
+        video = _video_file(r.get("timelapse"))
+        r["timelapse"] = bool(video and os.path.exists(video))
         for col in ("materials", "deducted"):
             try:
                 r[col] = json.loads(r[col]) if r.get(col) else []
@@ -129,14 +159,12 @@ def list_jobs(limit=300, printer_id=None):
 
 
 def snapshot_path(job_id, column="snapshot"):
-    assert column in ("snapshot", "preview")
+    if column not in ("snapshot", "preview"):
+        raise ValueError(f"unknown column {column!r}")
     with _lock, _conn() as c:
-        row = c.execute(f"SELECT {column} FROM jobs WHERE id=?", (job_id,)).fetchone()
-    if row and row[column]:
-        path = os.path.join(SNAP_DIR, row[column])
-        if os.path.exists(path):
-            return path
-    return None
+        row = c.execute(f"SELECT {column} FROM jobs WHERE id=?", (job_id,)).fetchone()  # noqa: S608 – fixed names
+    path = _snap_file(row[column]) if row else None
+    return path if path and os.path.exists(path) else None
 
 
 def set_timelapse(job_id, path: str | None):
@@ -147,7 +175,7 @@ def set_timelapse(job_id, path: str | None):
 def timelapse_path(job_id) -> str | None:
     with _lock, _conn() as c:
         row = c.execute("SELECT timelapse FROM jobs WHERE id=?", (job_id,)).fetchone()
-    path = row["timelapse"] if row else None
+    path = _video_file(row["timelapse"]) if row else None
     return path if path and os.path.exists(path) else None
 
 
@@ -155,7 +183,7 @@ def delete_timelapse(job_id) -> bool:
     """Delete the video of a print (wherever it is stored); the history entry stays."""
     with _lock, _conn() as c:
         row = c.execute("SELECT timelapse FROM jobs WHERE id=?", (job_id,)).fetchone()
-        path = row["timelapse"] if row else None
+        path = _video_file(row["timelapse"]) if row else None
         c.execute("UPDATE jobs SET timelapse=NULL WHERE id=?", (job_id,))
     if path and os.path.exists(path):
         os.remove(path)
@@ -171,8 +199,11 @@ def timelapse_videos() -> list:
             "WHERE timelapse IS NOT NULL ORDER BY id DESC").fetchall()]
     out = []
     for r in rows:
+        video = _video_file(r["timelapse"])
+        if not video:
+            continue
         try:
-            r["size"] = os.path.getsize(r["timelapse"])
+            r["size"] = os.path.getsize(video)
         except OSError:
             continue  # file is gone (deleted by hand or cleaned up)
         r.pop("timelapse")
@@ -187,7 +218,7 @@ def delete_job(job_id):
             os.remove(path)
     # a video inside 3D-PrintDash goes with the entry; videos on a NAS / media folder stay
     video = timelapse_path(job_id)
-    if video and os.path.abspath(video).startswith(os.path.abspath(DATA_DIR) + os.sep):
+    if video and _inside(video, DATA_DIR):
         os.remove(video)
     with _lock, _conn() as c:
         c.execute("DELETE FROM jobs WHERE id=?", (job_id,))

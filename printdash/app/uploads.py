@@ -90,7 +90,8 @@ def inspect(path: str, filename: str) -> dict:
             info["plates"] = [plates[k] for k in sorted(plates)]
             ids = [f["id"] for p in info["plates"] for f in p["filaments"]]
             info["project_filaments"] = max([info["project_filaments"], *ids, 0])
-    except zipfile.BadZipFile:
+    except (zipfile.BadZipFile, ET.ParseError, ValueError, TypeError):
+        # broken zip, unreadable slice_info.config or odd numbers in it
         info["error"] = t("Keine gültige .3mf-Datei")
     return info
 
