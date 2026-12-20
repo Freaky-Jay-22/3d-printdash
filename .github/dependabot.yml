@@ -1,0 +1,22 @@
+# Once a month GitHub suggests updates (as pull requests) for the Python packages,
+# the GitHub Actions and the Docker base image. The tests run on each of them.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /printdash
+    schedule:
+      interval: monthly
+    groups:
+      python:
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: docker
+    directory: /printdash
+    schedule:
+      interval: monthly

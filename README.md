@@ -509,6 +509,14 @@ Everything is stored in the app's data folder (`/data`): `config.json` (settings
 Bugs and ideas are welcome as an [issue](https://github.com/Freaky-Jay-22/3d-printdash/issues). More
 languages can be added in `printdash/app/static/lang/` and `printdash/app/i18n.py`.
 
+Before a pull request, run the checks (they also run automatically on GitHub):
+
+```bash
+cd printdash
+pip install -r requirements.txt -r requirements-dev.txt
+ruff check app tests && pytest
+```
+
 Questions, help or want to test new printers? Join the [Discord server](https://discord.gg/kBZ86GXGEA).
 
 ## License

@@ -1,0 +1,38 @@
+# Checks the code on every pull request and before every image build: ruff (finds mistakes such as
+# undefined names) and the tests in printdash/tests.
+# build.yaml runs this first, so no image is published when a check fails.
+name: Tests
+
+on:
+  pull_request:
+  workflow_call:      # from build.yaml, before the images are built
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: printdash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"   # same as the Docker image
+          cache: pip
+          cache-dependency-path: |
+            printdash/requirements.txt
+            printdash/requirements-dev.txt
+
+      - name: Install
+        run: pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Ruff
+        run: ruff check --output-format=github app tests
+
+      - name: Tests
+        run: pytest

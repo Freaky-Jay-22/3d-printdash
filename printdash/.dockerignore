@@ -1,0 +1,6 @@
+# not needed in the image
+tests/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/

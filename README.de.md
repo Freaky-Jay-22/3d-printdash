@@ -520,6 +520,14 @@ Sicherungen vor einer Wiederherstellung).
 Fehler und Ideen gerne als [Issue](https://github.com/Freaky-Jay-22/3d-printdash/issues). Weitere Sprachen
 lassen sich über `printdash/app/static/lang/` und `printdash/app/i18n.py` ergänzen.
 
+Vor einem Pull Request bitte die Prüfungen laufen lassen (auf GitHub laufen sie auch automatisch):
+
+```bash
+cd printdash
+pip install -r requirements.txt -r requirements-dev.txt
+ruff check app tests && pytest
+```
+
 Fragen, Hilfe oder Lust, neue Drucker zu testen? Komm auf den [Discord-Server](https://discord.gg/kBZ86GXGEA).
 
 ## Lizenz

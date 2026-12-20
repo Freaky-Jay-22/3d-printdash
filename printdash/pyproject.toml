@@ -1,0 +1,18 @@
+# Settings for the developer tools only (the Docker image does not use this file).
+#   pip install -r requirements.txt -r requirements-dev.txt
+#   ruff check app tests
+#   pytest
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 130
+
+[tool.ruff.lint]
+# only rules that find real mistakes (syntax errors, undefined names, unused imports ...);
+# no style rules, so existing code does not have to be reformatted
+select = ["E9", "F"]

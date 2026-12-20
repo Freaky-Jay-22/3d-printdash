@@ -2,6 +2,7 @@
 #  - printdash-amd64 / printdash-aarch64: used by the Home Assistant app
 #  - printdash (both architectures):     used by docker compose
 # Runs when something in printdash/ changes, or by hand (Actions → Run workflow).
+# The checks of test.yaml run first; when one fails, nothing is published.
 name: Build images
 
 on:
@@ -17,7 +18,11 @@ permissions:
   packages: write
 
 jobs:
+  test:
+    uses: ./.github/workflows/test.yaml
+
   build:
+    needs: test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
