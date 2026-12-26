@@ -2,15 +2,16 @@
 
 Creality's Klipper keeps the CFS state in the "box" object, with one entry per unit (T1 .. T4)
 and parallel lists of four values:
-  state          "connect" when the unit is there
-  material_type  catalog code such as "101001"; "-1" = none
-  color_value    "0RRGGBB"; "-1" = none
-  remain_len     remaining amount, read here as percent; -1 = unknown
-Experimental: not yet tested on real hardware.
+  state          "connect" when the unit is there, "None" otherwise
+  material_type  catalog code such as "D01001" (-1 = none)
+  color_value    "0RRGGBB" (-1 = none)
+  remain_len     remaining filament in percent (0-100, -1 = unknown)
+Field formats checked against the output of a K1 Max with two CFS units (box version 1.1.3).
+The loaded slot is not read yet: it is not known which field of the box object holds it.
 """
 import re
 
-# last five digits of the catalog code (the first character differs between sources)
+# last five digits of the catalog code ("D01001" -> "01001")
 MATERIALS = {
     "01001": "Hyper PLA", "02001": "Hyper PLA-CF", "03001": "Hyper ABS", "04001": "CR-PLA",
     "05001": "CR-Silk", "06001": "CR-PETG", "06002": "Hyper PETG", "07001": "CR-ABS",
