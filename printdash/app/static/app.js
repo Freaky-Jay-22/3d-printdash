@@ -2333,7 +2333,7 @@ function roomItem(room) {
 
 /* Bambu camera: directly from the printer, normally or in compatibility mode */
 /* automatic filament system of a Klipper printer (Qidi Box, Snapmaker U1 toolheads, AFC lanes ...) */
-const FILAMENT_SYSTEMS = [["qidi_box", "Qidi Box"], ["snapmaker", "Snapmaker U1"], ["afc", "AFC (Box Turtle, OpenCreator …)"]];
+const FILAMENT_SYSTEMS = [["qidi_box", "Qidi Box"], ["cfs", "Creality CFS"], ["snapmaker", "Snapmaker U1"], ["afc", "AFC (Box Turtle, OpenCreator …)"]];
 function filamentSystemField(p) {
   const live = (lastState?.printers || []).find((x) => x.id === p.id);
   const found = live?.filament_system;

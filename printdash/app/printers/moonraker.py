@@ -15,7 +15,7 @@ import httpx
 
 from ..config import redact
 from ..i18n import t
-from . import qidi
+from . import cfs, qidi
 from .base import BasePrinter, PrinterError
 
 log = logging.getLogger("printdash.moonraker")
@@ -33,6 +33,7 @@ PRINT_STATE_MAP = {
 # (e.g. Happy Hare / ERCF) together with a detection and a reader.
 FILAMENT_SYSTEMS = {
     "qidi_box": ("Qidi Box", "Qidi Box"),
+    "cfs": ("Creality CFS", "CFS"),
     "snapmaker": ("Snapmaker U1", "Werkzeugköpfe"),
     # AFC Klipper add-on (Box Turtle, Night Owl, OpenCreator on the Flashforge Creator 5 …), experimental
     "afc": ("AFC", "AFC"),
@@ -186,6 +187,8 @@ class MoonrakerPrinter(BasePrinter):
             self.detected_system = "snapmaker"
         elif "AFC" in self.objects:
             self.detected_system = "afc"
+        elif cfs.detect(self.objects):
+            self.detected_system = "cfs"
         else:
             self.detected_system = None
         self.qidi_box = self.system_key() == "qidi_box"  # Qidi Box: slots are in save_variables
@@ -252,6 +255,8 @@ class MoonrakerPrinter(BasePrinter):
                 if self.system_key() == "afc":
                     # AFC: the main object (which lane is loaded) and one object per lane
                     objs += [o for o in self.objects if o == "AFC" or o.startswith(AFC_LANE_PREFIXES)]
+                if self.system_key() == "cfs" and "box" in self.objects:
+                    objs.append("box")
                 for extra in ("print_task_config", "filament_detect", DRYER_OBJECT):
                     if extra in self.objects:
                         objs.append(extra)
@@ -472,6 +477,8 @@ class MoonrakerPrinter(BasePrinter):
         key = self.system_key()
         if key == "qidi_box":
             return qidi.filaments((s.get("save_variables") or {}).get("variables") or {})
+        if key == "cfs":
+            return cfs.filaments(s.get("box") or {})
         if key == "afc":
             # While Klipper starts or shuts down, AFC reports its lanes before it has loaded its saved
             # values (old weight, as before the print). Keep showing the last values from "ready".
