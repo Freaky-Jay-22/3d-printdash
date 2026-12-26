@@ -109,6 +109,11 @@ function fmtFilament(g, m, cost) {
   if (!g && !m) return "";
   return [g ? `${Math.round(g)} g` : "", m ? `${m.toFixed(1)} m` : "", fmtCost(cost)].filter(Boolean).join(" · ");
 }
+// electricity of a print: printer + (optional) air filter
+const jobEnergy = (j) => ({
+  kwh: j.energy_kwh == null && j.filter_kwh == null ? null : (j.energy_kwh || 0) + (j.filter_kwh || 0),
+  cost: j.energy_cost == null && !j.filter_cost ? null : (j.energy_cost || 0) + (j.filter_cost || 0),
+});
 function fmtEnergy(kwh, cost) {
   if (kwh === null || kwh === undefined) return "";
   return [`${Number(kwh).toFixed(kwh < 10 ? 2 : 1)} kWh`, fmtCost(cost)].filter(Boolean).join(" · ");
@@ -175,6 +180,7 @@ function spoolIcon(color, { size = 22, fill = 1, empty = false } = {}) {
 }
 
 const ICONS = {
+  air: "M14.5 17c0 1.65-1.35 3-3 3s-3-1.35-3-3h2c0 .55.45 1 1 1s1-.45 1-1-.45-1-1-1H2v-2h9.5c1.65 0 3 1.35 3 3M19 6.5C19 4.57 17.43 3 15.5 3S12 4.57 12 6.5h2c0-.83.67-1.5 1.5-1.5s1.5.67 1.5 1.5S16.33 8 15.5 8H2v2h13.5c1.93 0 3.5-1.57 3.5-3.5m-.5 4.5H2v2h16.5c.83 0 1.5.67 1.5 1.5s-.67 1.5-1.5 1.5v2c1.93 0 3.5-1.57 3.5-3.5S20.43 11 18.5 11",
   pause: "M14 19h4V5h-4M6 19h4V5H6z",
   play: "M8 5.14v14l11-7z",
   stop: "M18 18H6V6h12z",
@@ -1155,12 +1161,13 @@ function updateCardRest(c, p) {
   }
 
   // actions
-  const key = `${p.state}|${p.online}|${p.light}|${p.power?.on}|${p.power?.available}`;
+  const key = `${p.state}|${p.online}|${p.light}|${p.power?.on}|${p.power?.available}|${p.filter?.on}|${p.filter?.available}|${filterLeft(p)}`;
   if (c.actionKey !== key) {
     c.actionKey = key;
     c.actions.innerHTML = "";
     const canControl = p.online && p.state !== "off";
     if (p.power) c.actions.append(powerBtn(p));
+    if (p.filter) c.actions.append(filterBtn(p));
     if (lastState?.test_build && !p.simOf) c.actions.append(testSimBtn(p));
     if (p.state === "off") return;
     if (p.control === "monitor") {
@@ -1187,6 +1194,27 @@ function updateCardRest(c, p) {
       onclick: () => openPrintDialog(p.id),
     }, icon(ICONS.upload), t("Datei drucken")));
   }
+}
+
+// external air filter: minutes until it switches off by itself ("" = no timer running)
+function filterLeft(p) {
+  const s = p.filter?.off_in_s;
+  return s === null || s === undefined ? "" : t("{0} min", Math.max(1, Math.ceil(s / 60)));
+}
+function filterBtn(p) {
+  const f = p.filter, left = filterLeft(p);
+  return el("button", {
+    class: `btn filter-btn ${f.on ? "on" : ""}`, disabled: !f.available || !!p.simOf, "aria-pressed": String(!!f.on),
+    title: f.error || (!f.available ? t("Luftfilter nicht erreichbar")
+      : f.on ? (left ? t("Luftfilter läuft noch {0}. Klicken = ausschalten", left) : t("Luftfilter ausschalten")) : t("Luftfilter einschalten")),
+    onclick: async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      try { await api(`api/printers/${p.id}/filter`, { method: "POST", json: { on: !f.on } }); }
+      catch (err) { toast(err.message, "bad"); }
+      finally { btn.disabled = false; }
+    },
+  }, icon(ICONS.air), t("Luftfilter"), left ? ` · ${left}` : "");
 }
 
 function powerBtn(p) {
@@ -1496,7 +1524,7 @@ async function loadHistory() {
   const total = done.reduce((s, j) => s + (j.duration_s || 0), 0);
   const grams = done.reduce((s, j) => s + (j.filament_g || 0), 0);
   const money = done.reduce((s, j) => s + (j.cost || 0), 0);
-  const power = done.reduce((s, j) => s + (j.energy_cost || 0), 0);
+  const power = done.reduce((s, j) => s + (jobEnergy(j).cost || 0), 0);
   const stats = $("#history-stats");
   stats.innerHTML = "";
   const stat = (v, l, icon) => el("div", { class: "stat" }, icon ? el("i", { "aria-hidden": "true" }, icon) : "", el("b", {}, v), el("span", {}, l));
@@ -1529,7 +1557,7 @@ async function loadHistory() {
         el("div", { class: "title", title: j.filename || "" }, fileLabel(j.filename) || t("Unbekannte Datei")),
         el("div", { class: "sub" }, [`${j.printer_name}`, fmtDate(j.started_at),
           j.status === "running" ? t("läuft seit ") + fmtDuration(Date.now() / 1000 - j.started_at) : fmtDuration(j.duration_s),
-          fmtFilament(j.filament_g, j.filament_m, j.cost), fmtEnergy(j.energy_kwh, j.energy_cost)].filter(Boolean).join(" · ")),
+          fmtFilament(j.filament_g, j.filament_m, j.cost), fmtEnergy(jobEnergy(j).kwh, jobEnergy(j).cost)].filter(Boolean).join(" · ")),
         j.materials?.length > 1 ? el("div", { class: "sub" }, fmtMaterials(j.materials)) : null,
         j.deducted?.length ? el("div", { class: "sub" }, sym("spool"), " ", t("abgezogen: {0}",
           j.deducted.map((d) => t("{0} {1} g (noch {2} g)", d.label, Math.round(d.g), Math.round(d.left))).join(", "))) : null,
@@ -1571,7 +1599,7 @@ async function loadStats() {
   const add = (map, key, j, label) => {
     const r = map.get(key) || { label: label ?? key, n: 0, ok: 0, s: 0, g: 0, cost: 0 };
     r.n++; if (j.status === "finished") r.ok++;
-    r.s += j.duration_s || 0; r.g += j.filament_g || 0; r.cost += (j.cost || 0) + (j.energy_cost || 0);
+    r.s += j.duration_s || 0; r.g += j.filament_g || 0; r.cost += (j.cost || 0) + (jobEnergy(j).cost || 0);
     map.set(key, r);
   };
   // last 12 months
@@ -1666,7 +1694,7 @@ const EXPERIMENTAL_BRANDS = [];
 // models confirmed by us or by users (same list as in the README)
 const TESTED_PRINTERS = {
   bambu: ["X1C", "P1S", "P2S", "X2D"],
-  moonraker: ["Snapmaker U1", "Qidi Q2", "Qidi Max 4", "Troodon 2 Pro (Voron 350)", "Elegoo Centauri Carbon (nur COSMOS-Firmware, nicht Original-Firmware)"],
+  moonraker: ["Snapmaker U1", "Qidi Q2", "Qidi Max 4", "Troodon 2 Pro (Voron 350)", "K1 Max (root, CFS)", "Elegoo Centauri Carbon (nur COSMOS-Firmware, nicht Original-Firmware)"],
   creality: ["K1C"],
   elegoo: ["Centauri Carbon 2"],
 };
@@ -1762,6 +1790,8 @@ function renderSettings() {
     field(t("Wenn ein Trockner fertig ist"), n, "on_dryer", { type: "checkbox" }),
     field(t("Wenn Filament knapp wird"), n, "on_low_filament", { type: "checkbox" }),
     field(t("Wenn eine Wartung fällig ist"), n, "on_maintenance", { type: "checkbox" }),
+    field(t("Wenn der Luftfilter nach dem Nachlauf ausgeht"), n, "on_filter_off", { type: "checkbox" }),
+    field(t("Wenn sich der Luftfilter nicht schalten lässt"), n, "on_filter_error", { type: "checkbox" }),
     field(t("Wenn ein Druck pausiert"), n, "on_pause", { type: "checkbox" }),
     field(t("Kamerabild anhängen"), n, "with_snapshot", { type: "checkbox" })));
   const haFields = el("div", { class: "fields", style: "margin-top:12px" });
@@ -1794,6 +1824,7 @@ function renderSettings() {
         hint: t("Nach jedem Druck zeigt die Karte «Platte belegt», bis du «Geräumt» drückst. Praktisch bei mehreren Druckern.") })),
     designFields());
   root.append(g);
+  root.append(filterSection());
   root.append(backupSection());
 
   if (lastState?.auth?.enabled && !lastState?.auth?.ingress) {
@@ -1813,7 +1844,7 @@ function renderSettings() {
   put("cameras", "Externe Kameras", "Bildrate und Grösse", "Zeitraffer");
   put("notify", "Benachrichtigungen");
   put("filament", "Filament & Preise");
-  put("general", "Allgemein", "Räume und Raumklima", "Datensicherung");
+  put("general", "Allgemein", "Räume und Raumklima", "Luftfilter", "Datensicherung");
   panes.general.append(appInstallSection());
   for (const s of root.children) panes.general.append(s);  // anything not sorted yet stays visible
   panes.about.append(aboutSection(), haIntegrationSection());
@@ -2027,6 +2058,22 @@ function spoolmanUrlField(f) {
   return el("label", { class: "field wide" }, t("Adresse von Spoolman"),
     el("div", { class: "inline-row" }, input, test),
     el("small", {}, t("Mit Port, wie du Spoolman im Browser öffnest. Übernommen wird mit «Speichern» unten.")), out);
+}
+
+// run-on time of the air filter per material (used by printers set to «depending on the filament»)
+function filterSection() {
+  const a = draft.airfilter = draft.airfilter || {};
+  a.default_minutes ??= 30;
+  a.minutes ||= {};
+  const num = (label, obj, key) => {
+    const inp = el("input", { type: "number", min: 0, step: 1, value: obj[key] ?? "" });
+    inp.addEventListener("input", () => { if (inp.value === "") delete obj[key]; else obj[key] = Math.max(0, Number(inp.value) || 0); });
+    return el("label", { class: "field" }, label, inp);
+  };
+  const names = [...new Set(["PLA", "PETG", "TPU", "ABS", "ASA", "PC", "PA", ...Object.keys(a.minutes)])];
+  return el("div", { class: "settings-section" }, el("h3", {}, t("Luftfilter")),
+    el("p", { class: "note" }, t("So viele Minuten läuft der Luftfilter nach dem Druck weiter, wenn beim Drucker «Je nach Filament» gewählt ist. Bei mehreren Materialien zählt die längste Zeit. Es sind Richtwerte, passe sie an deinen Filter und Raum an.")),
+    el("div", { class: "fields filter-minutes" }, names.map((n) => num(n, a.minutes, n)), num(t("Andere Materialien"), a, "default_minutes")));
 }
 
 function priceSection() {
@@ -2575,6 +2622,35 @@ function printerItem(p) {
   };
   const maintGroup = () => group(t("Wartung"), maintFields(), t("Erinnerung nach Druckstunden und/oder Tagen seit dem letzten „Erledigt“. 0 = aus."));
   const powerGroup = () => group(t("Steckdose und Strom"), powerFields());
+  const filterGroup = () => {
+    const box = el("div", { class: "fields" });
+    const draw = () => {
+      const plugs = draft.printers.map((x) => x.power_entity).filter(Boolean);   // never a plug a printer hangs on
+      const list = (haEntities.filters || haEntities.entities).filter((e) => !plugs.includes(e.entity_id));
+      const opts = [["", t("– keiner –")], ...list.map((e) => [e.entity_id, `${e.name} (${e.entity_id})`])];
+      if (p.filter_entity && !list.some((e) => e.entity_id === p.filter_entity)) opts.push([p.filter_entity, p.filter_entity]);
+      const kids = [haEntities.available
+        ? field(t("Steckdose oder Lüfter des Filters"), p, "filter_entity", { options: opts, onchange: draw })
+        : field(t("Steckdose oder Lüfter des Filters"), p, "filter_entity", { placeholder: "switch.luftfilter", hint: t("Home Assistant nicht verbunden"), onchange: draw })];
+      if (p.filter_entity) {
+        p.filter_auto_on ??= true;
+        p.filter_off ||= "fixed";
+        if (p.filter_minutes === undefined || p.filter_minutes === null || p.filter_minutes === "") p.filter_minutes = 30;
+        kids.push(field(t("Nach dem Druck ausschalten"), p, "filter_off", { onchange: draw, options: [
+          ["fixed", t("Nach festen Minuten")], ["material", t("Je nach Filament")], ["never", t("Nie (von Hand)")]],
+          hint: p.filter_off === "material" ? t("Minuten pro Material: Tab «Allgemein» → «Luftfilter».") : "" }));
+        if (p.filter_off === "fixed") kids.push(field(t("Nachlauf (Min.)"), p, "filter_minutes", { type: "number", hint: t("0 = sofort") }));
+        kids.push(field(t("Beim Druckstart einschalten"), p, "filter_auto_on", { type: "checkbox" }),
+          field(t("Strom des Filters zu den Druckkosten rechnen"), p, "filter_energy", { type: "checkbox", onchange: draw }));
+        if (p.filter_energy) kids.push(field(t("Leistung des Filters (W)"), p, "filter_watts", { type: "number", placeholder: "0",
+          hint: t("Nur nötig, wenn die Steckdose den Strom nicht misst.") }));
+      }
+      box.replaceChildren(...kids);
+    };
+    draw();
+    return el("div", { class: "pgroup" }, el("h4", { class: "sub-head" }, t("Luftfilter")),
+      el("p", { class: "note" }, t("Externer Luftfilter an einer Steckdose in Home Assistant. Mehrere Drucker können sich einen Filter teilen: Er geht erst aus, wenn alle fertig sind.")), box);
+  };
   const timelapseGroup = () => group(t("Zeitraffer"), timelapseFields());
   if (p.type === "bambu") {
     item.append(
@@ -2598,9 +2674,9 @@ function printerItem(p) {
           ["ams", t("AMS-Füllstand (nur Bambu-Spulen, ungenau)")]],
           hint: t("Die Druckdatei liest 3D-PrintDash nur, wenn eine SD-Karte im Drucker steckt. Home Assistant braucht die Bambu-Lab-Integration im Cloud-Modus (Sensor „Gewicht des Drucks“). Der AMS-Füllstand rechnet die Abnahme in Prozent in Gramm um (1 % ≈ 10 g bei 1-kg-Spulen).") })]),
       p.has_ams ? amsSensorFields(p) : "",
-      more(t("Steuerung, Steckdose, Zeitraffer, Wartung"),
+      more(t("Steuerung, Steckdose, Luftfilter, Zeitraffer, Wartung"),
         el("div", { class: "pgroup" }, el("h4", { class: "sub-head" }, t("Steuerung und Home Assistant")), bambuControlFields(p)),
-        powerGroup(), timelapseGroup(), maintGroup()));
+        powerGroup(), filterGroup(), timelapseGroup(), maintGroup()));
   } else if (p.type === "creality") {
     item.append(
       group(t("Verbindung"), [
@@ -2609,7 +2685,7 @@ function printerItem(p) {
         webUrlField(p, false)],
         t("Für Creality-Drucker mit der normalen Firmware (K1-Serie, ohne Root). Mit Root und Moonraker besser „Klipper / Moonraker“ wählen. Dateien senden geht noch nicht.")),
       group(t("Kamera"), [cameraChoice(t("Automatisch (eingebaute Kamera)")), ...printerOrient(p)]),
-      more(t("Steckdose, Zeitraffer, Wartung"), powerGroup(), timelapseGroup(), maintGroup()));
+      more(t("Steckdose, Luftfilter, Zeitraffer, Wartung"), powerGroup(), filterGroup(), timelapseGroup(), maintGroup()));
   } else if (p.type === "elegoo") {
     const viaHa = p.source === "ha";
     const conn = [field(t("Name"), p, "name"),
@@ -2624,7 +2700,7 @@ function printerItem(p) {
         ? t("Die Daten kommen von der Elegoo-Integration in Home Assistant (braucht keine eigene Verbindung zum Drucker). Pause, Weiter, Stopp und Licht laufen über deren Knöpfe.")
         : t("Elegoo Centauri Carbon 2 mit der normalen Firmware. Am Drucker muss der LAN-Modus (LAN Only) eingeschaltet sein. Weiter, Pause, Stopp und Licht gehen, Dateien senden noch nicht. CANVAS meldet Material und Farbe, aber keinen Füllstand.")),
       group(t("Kamera"), [cameraChoice(viaHa ? t("Automatisch (Kamera der Elegoo-Integration)") : t("Automatisch (eingebaute Kamera)")), ...printerOrient(p)]),
-      more(t("Steckdose, Zeitraffer, Wartung"), powerGroup(), timelapseGroup(), maintGroup()));
+      more(t("Steckdose, Luftfilter, Zeitraffer, Wartung"), powerGroup(), filterGroup(), timelapseGroup(), maintGroup()));
   } else {
     const result = el("span", { class: "probe-result" });
     const camInfo = el("div", { class: "probe-result", hidden: true, style: "margin-top:6px;word-break:break-all" });
@@ -2635,7 +2711,7 @@ function printerItem(p) {
     if (p.chamber_sensor && p.chamber_sensor !== "none") chamberOpts.push([p.chamber_sensor, p.chamber_sensor]);
     const chamberField = field(t("Kammer-Temperatur"), p, "chamber_sensor", { options: chamberOpts });
     const live = (lastState?.printers || []).find((x) => x.id === p.id);
-    const hasBox = (p.filament_system || "auto") !== "none" && (p.filament_system === "qidi_box" || live?.filament_system?.key === "qidi_box");
+    const hasBox = (p.filament_system || "auto") !== "none" && (["qidi_box", "cfs"].includes(p.filament_system) || ["qidi_box", "cfs"].includes(live?.filament_system?.key));
     const conn = group(t("Verbindung"), [
       field(t("Name"), p, "name"),
       field(t("Moonraker-URL"), p, "url", { placeholder: "http://192.168.1.41:7125" }),
@@ -2645,11 +2721,11 @@ function printerItem(p) {
       group(t("Kamera"), [cameraChoice(t("Automatisch (von Moonraker)")), ...printerOrient(p)]),
       group(t("Filament"), [filamentSystemField(p)]),
       hasBox ? amsSensorFields(p) : "",
-      more(t("Licht, Kammer, Steckdose, Zeitraffer, Wartung"),
+      more(t("Licht, Kammer, Steckdose, Luftfilter, Zeitraffer, Wartung"),
         group(t("Licht und Kammer"), [lightField, chamberField,
           field(t("Licht an: eigener G-Code"), p, "light_on_gcode", { placeholder: t("optional, z. B. LIGHT_ON") }),
           field(t("Licht aus: eigener G-Code"), p, "light_off_gcode", { placeholder: t("optional") })]),
-        powerGroup(), timelapseGroup(), maintGroup()));
+        powerGroup(), filterGroup(), timelapseGroup(), maintGroup()));
     conn.append(el("div", { class: "row-btns" },
       el("button", { class: "btn", onclick: async () => {
         result.className = "probe-result"; result.textContent = t("Teste …");
@@ -2983,6 +3059,8 @@ function renderDetail() {
   if (p.job?.materials?.length) rows.push([t("Materialien"), fmtMaterials(p.job.materials)]);
   if (p.power) rows.push([t("Steckdose"), (p.power.on ? t("ein") : p.power.on === false ? t("aus") : t("unbekannt"))
     + (p.power.watts != null && p.power.on !== false ? ` · ${Math.round(p.power.watts)} W` : "")]);
+  if (p.filter) rows.push([t("Luftfilter"), (p.filter.on ? t("ein") : p.filter.on === false ? t("aus") : t("unbekannt"))
+    + (filterLeft(p) ? ` · ${t("noch {0}", filterLeft(p))}` : "")]);
   if (p.model) rows.push([t("Modell"), p.model]);
   for (const v of p.versions || []) rows.push([t(v.label), v.value]);
   rows.push([t("Verbindung"), p.online ? "online" : "offline"]);
@@ -3366,8 +3444,12 @@ function slotName(slot) {
   return /^\d+$/.test(String(slot)) ? `Slot ${slot}` : String(slot);
 }
 
+// plain material type, also from names like "Hyper PLA" (same list as BASE_TYPES in filament.py)
+const PLAIN_TYPES = ["PLA", "PETG", "PET", "PCTG", "ABS", "ASA", "TPU", "TPE", "PC", "PA", "PAHT", "PA6", "PA12",
+  "PVA", "BVOH", "HIPS", "PP", "PE", "PEBA", "PPS", "PVB", "PEEK", "PEI"];
 function materialFamily(m) {
-  return String(m || "").toUpperCase().split(/[\s_/-]+/)[0];
+  const parts = String(m || "").toUpperCase().split(/[\s_/-]+/);
+  return parts.find((x) => PLAIN_TYPES.includes(x)) || parts[0];
 }
 
 // AFC lane with a spool chosen by hand: send material, colour and remaining weight to AFC.

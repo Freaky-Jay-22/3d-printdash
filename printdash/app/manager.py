@@ -6,7 +6,7 @@ import time
 from urllib.parse import urlsplit
 
 from . import config as config_store
-from . import bedcheck, costs, filament, ha, history, i18n, maintenance, notify, plate, rooms, spoolman, system, timelapse
+from . import airfilter, bedcheck, costs, filament, ha, history, i18n, maintenance, notify, plate, rooms, spoolman, system, timelapse
 from .i18n import t
 from .camera import CameraHub, clean_orient
 from .printers import ACTIVE_STATES, PrinterError, create
@@ -62,6 +62,7 @@ class Manager:
         self.timelapse = timelapse.Recorder()
         self._tl_busy = set()    # printer ids with a timelapse image being taken right now
         self._tl_clean_at = 0.0
+        self.filter = airfilter.AirFilter(self)  # external air filter (plug or fan in Home Assistant)
         self._auto_off = {}      # printer id -> time the last print ended
         self.job_meta = {}       # printer id -> {key, thumb, thumb_type, weight_g, length_m, at}
         self.pending_meta = {}   # printer id -> {stem, meta} for files sent from 3D-PrintDash
@@ -187,6 +188,7 @@ class Manager:
             st = printer.snapshot()
             st["cameras"] = [c.id for c in self.cameras_for(printer.id)]
             st["power"] = self.power.get(printer.id) if self._power_entity(printer.id) else None
+            st["filter"] = self.filter.view(printer.id)
             meta = self.job_meta.get(printer.id)
             st["job"] = None
             if meta and st.get("filename") and meta["key"] == st["filename"]:
@@ -421,6 +423,10 @@ class Manager:
                         await self._refresh_ams_sensors(pid)
                     except Exception:  # noqa: BLE001
                         log.exception("AMS sensors")
+            try:
+                await self.filter.tick()
+            except Exception:  # noqa: BLE001
+                log.exception("Air filter")
             if time.time() - self._tl_clean_at > 3600:  # old timelapse videos, once an hour
                 self._tl_clean_at = time.time()
                 try:
@@ -565,6 +571,7 @@ class Manager:
             if state in ACTIVE_STATES:
                 if open_job:
                     self._jobs[pid] = open_job["id"]
+                    self.filter.resumed(pid, open_job["id"])
                 else:
                     started = time.time() - (cur.get("elapsed_s") or 0)
                     self._jobs[pid] = history.start_job(pid, printer.name, cur["filename"], started)
@@ -572,6 +579,7 @@ class Manager:
             elif open_job:
                 history.end_job(open_job["id"], END_STATUS.get(state, "unknown"))
                 self._plate_after(pid, END_STATUS.get(state, "unknown"))
+                self.filter.ended(pid, open_job["id"], self._used_materials(pid, cur))
                 if self.timelapse.count(open_job["id"]):
                     asyncio.create_task(self._encode_timelapse(printer, open_job["id"], open_job.get("filename")))
             # remember current HMS so old warnings don't trigger on startup
@@ -600,6 +608,8 @@ class Manager:
                 if f.get("remain") is not None and str(f.get("slot")) not in start:
                     start[str(f.get("slot"))] = {"remain": f["remain"], "spool_g": f.get("spool_g"),
                                                  "type": f.get("type")}
+            if cur["filename"]:
+                self.filter.printing(pid, self._jobs[pid])
             self._maybe_timelapse(printer, cur)
         elif job is not None:
             del self._jobs[pid]
@@ -609,6 +619,7 @@ class Manager:
                 self._ams_start.pop(pid, None)
             else:
                 self._plate_after(pid, END_STATUS.get(state, "unknown"))
+                self.filter.ended(pid, job, self._used_materials(pid, cur))
                 asyncio.create_task(self._finish_job(printer, job, cur, self._job_slots.pop(pid, set())))
 
         prev_state = prev["state"] if prev else None
@@ -637,6 +648,17 @@ class Manager:
     # -- «plate busy» after a print ----------------------------------------
     def plate_check(self) -> bool:
         return bool((self.cfg.get("farm") or {}).get("plate_check", True))
+
+    def _used_materials(self, pid, cur) -> list:
+        """Materials of the print that just ended: from the print file, otherwise the slots that were used."""
+        meta = self.job_meta.get(pid) or {}
+        if meta.get("key") == cur.get("filename"):
+            mats = [x.get("type") for x in meta.get("materials") or [] if x.get("type") and x.get("g") != 0]
+            if mats:
+                return mats
+        slots = self._job_slots.get(pid) or set()
+        return [f["type"] for f in cur.get("filaments") or []
+                if f.get("type") and (str(f.get("slot")) in slots or f.get("active"))]
 
     def _plate_after(self, pid, status):
         """After a real end (finished, failed, cancelled) something may lie on the plate."""

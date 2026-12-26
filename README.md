@@ -45,6 +45,7 @@ for the Klipper printer, a spreadsheet or notes for your filament, and Home Assi
 - **Backup** and restore, import from another installation
 - **Notifications** with camera image via the Home Assistant app
 - **Smart plugs** from Home Assistant, with automatic switch-off after a print
+- **Air filter** on a plug or fan in Home Assistant: on when a print starts, off after a run-on time
 - **Timelapse** (optional): one image per layer, a video in the history, stored internally or on a NAS
 - **Design**: light or dark, accent colour of your choice, brand colours per printer, works on the phone
 - **Rooms** (optional): group printers and cameras by room, optionally with temperature, humidity, air quality and sensor battery
@@ -102,7 +103,7 @@ for the Klipper printer, a spreadsheet or notes for your filament, and Home Assi
 | Printer | Connection | Notes |
 |---|---|---|
 | **Bambu Lab printers** | LAN (MQTT, FTPS) | Camera: video stream on the X1, P2 and H2 series, still images on P1 and A1. For control see below. |
-| **Klipper printers with Moonraker** | HTTP API | e.g. Voron, Sovol, Snapmaker U1, Qidi Q2, Elegoo Centauri Carbon with COSMOS firmware (not the stock firmware). Multiple toolheads, the Qidi Box and AFC lanes (e.g. Box Turtle, OpenCreator on the Flashforge Creator 5 Pro – experimental) are supported. |
+| **Klipper printers with Moonraker** | HTTP API | e.g. Voron, Sovol, Snapmaker U1, Qidi Q2, Elegoo Centauri Carbon with COSMOS firmware (not the stock firmware). Multiple toolheads, the Qidi Box, the Creality CFS (rooted K1 series) and AFC lanes (e.g. Box Turtle, OpenCreator on the Flashforge Creator 5 Pro – experimental) are supported. |
 | **Creality K1 series** | Websocket | Stock firmware, no root needed. Status, temperatures, camera (also WebRTC or via Home Assistant), pause/stop, light and history. No file upload yet. Rooted with Moonraker: use "Klipper". |
 | **Elegoo Centauri Carbon 2** | LAN (MQTT) or Home Assistant | Stock firmware in LAN-only mode, or through the Elegoo integration in Home Assistant. Status, temperatures, camera, CANVAS, pause/resume/stop and light. No file upload yet. |
 
@@ -121,6 +122,7 @@ for the Klipper printer, a spreadsheet or notes for your filament, and Home Assi
 | Elegoo Centauri Carbon | COSMOS firmware (Klipper) | a user |
 | Elegoo Centauri Carbon 2 | Stock, LAN or Home Assistant | a user |
 | Creality K1C | Stock, no root | a user |
+| Creality K1 Max | Klipper (rooted, with CFS) | a user |
 | Flashforge Creator 5 Pro | OpenCreator firmware (Klipper, AFC) | a user |
 
 Other models with the same connection usually work too. Feedback is welcome.
@@ -277,6 +279,7 @@ software, and will not do so in the future.
   get their own storage location in the Filament tab (spools in it when the printer is switched off are
   moved there). Supported so far:
   - **Qidi Box** (e.g. Qidi Q2, firmware 01.01.03 or newer), including the box's temperature and humidity
+  - **Creality CFS** (rooted K1 series with Moonraker): material, color, remaining filament, active slot, temperature and humidity
   - **Snapmaker U1** (filament per toolhead)
 
   You can also pick the system by hand or switch it off with "None".
@@ -308,6 +311,17 @@ If a printer is connected to a switchable plug in Home Assistant, you can switch
   ("Energy meter" in the printer settings). Set the price under Settings → Prices → "Electricity price per kWh".
   The usage and cost of each print then show up in the history. If the plug measures power, the current
   watts are shown on the printer card.
+
+### Air filter
+
+An external air filter on a plug (or a fan) in Home Assistant can follow your prints:
+
+- Settings → Printers → More options → **Air filter**: choose the plug or fan. Several printers can share one filter.
+- It goes on when a print starts and off after a run-on time: fixed minutes, depending on the filament
+  (minutes per material under **Settings → General → Air filter**) or never.
+- The button **Air filter** on the printer card switches it by hand and shows the remaining time.
+- Optionally its electricity is added to the print cost: measured by the plug, or from the watts you enter.
+- Notifications: when it goes off (optional) and when it cannot be switched.
 
 ## Filament
 
@@ -482,7 +496,7 @@ You can change all limits under **Limits**. Several rooms are possible.
 
 - **Plate busy:** after each print the card shows "Plate busy – please clear it" until you press "Cleared".
   You can switch this off under **Settings → General**.
-- **Empty bed:** in the printer's detail view under **Farm**, press "Learn the empty bed" with an empty plate
+- **Empty bed (experimental):** in the printer's detail view under **Farm**, press "Learn the empty bed" with an empty plate
   and the light on. After a print the camera then checks every 30 seconds whether the plate is empty again
   and clears "plate busy" by itself.
 - **Location:** in the printer's settings you can enter shelf, level (from the bottom) and slot (from the left).

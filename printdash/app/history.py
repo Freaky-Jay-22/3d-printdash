@@ -34,7 +34,8 @@ def init():
         for col, typ in (("preview", "TEXT"), ("filament_g", "REAL"), ("filament_m", "REAL"),
                          ("cost", "REAL"), ("materials", "TEXT"), ("deducted", "TEXT"),
                          ("timelapse", "TEXT"), ("energy_start", "REAL"), ("energy_kwh", "REAL"),
-                         ("energy_cost", "REAL"), ("source", "TEXT")):
+                         ("energy_cost", "REAL"), ("source", "TEXT"),
+                         ("filter_kwh", "REAL"), ("filter_cost", "REAL")):
             if col not in cols:
                 c.execute(f"ALTER TABLE jobs ADD COLUMN {col} {typ}")
 
@@ -67,6 +68,13 @@ def set_energy_start(job_id, kwh):
     """Energy meter reading (kWh) at the start of the print."""
     with _lock, _conn() as c:
         c.execute("UPDATE jobs SET energy_start=? WHERE id=?", (kwh, job_id))
+
+
+def add_filter_energy(job_id, kwh, cost):
+    """Electricity of the air filter, added up during the print and the run-on time after it."""
+    with _lock, _conn() as c:
+        c.execute("UPDATE jobs SET filter_kwh=COALESCE(filter_kwh, 0)+?, filter_cost=COALESCE(filter_cost, 0)+? "
+                  "WHERE id=?", (kwh, cost, job_id))
 
 
 def energy_start(job_id):

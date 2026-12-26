@@ -29,6 +29,8 @@ def price_per_kg(cfg: dict, material: str) -> float:
     if norm in prices:
         return prices[norm]
     tokens = [t for t in norm.split("-") if t]
+    if tokens and tokens[0] not in DENSITY:   # "Hyper PLA", "SNAPSPEED PLA" -> start at the plain type
+        tokens = tokens[next((i for i, t in enumerate(tokens) if t in DENSITY), 0):]
     if tokens:
         base = tokens[0]
         # "PETG CF", "PLA-CF Matte" ... -> "<BASE>-CF"

@@ -30,6 +30,8 @@ DEFAULT_CONFIG = {
         "on_pause": False,
         "on_low_filament": True,
         "on_maintenance": True,
+        "on_filter_off": False,
+        "on_filter_error": True,
         "with_snapshot": True,
         "ha_service": "",
     },
@@ -55,6 +57,9 @@ DEFAULT_CONFIG = {
     "ui": {"password": "", "language": "", "show_system": True, "theme": "", "accent": "", "tone": ""},
     # plate_check: after a print the printer shows «plate busy» until it is confirmed (see plate.py)
     "farm": {"plate_check": True},
+    # external air filter (see airfilter.py): run-on time in minutes per material; the filter is a printer setting
+    "airfilter": {"default_minutes": 30,
+                  "minutes": {"PLA": 15, "PETG": 20, "TPU": 20, "ABS": 60, "ASA": 60, "PC": 60, "PA": 60}},
 }
 
 _lock = threading.Lock()

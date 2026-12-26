@@ -119,6 +119,17 @@ MESSAGES = {
         "Kosten": "Cost",
         "Strom (kWh)": "Electricity (kWh)",
         "Stromkosten": "Electricity cost",
+        "Luftfilter (kWh)": "Air filter (kWh)",
+        "Luftfilter Stromkosten": "Air filter electricity cost",
+        "🌬️ {printer}: Luftfilter aus": "🌬️ {printer}: air filter off",
+        "Der Nachlauf von {minutes} Min. ist vorbei{materials}.": "The run-on time of {minutes} min is over{materials}.",
+        "⚠️ {printer}: Luftfilter geht nicht an": "⚠️ {printer}: air filter does not switch on",
+        "Der Druck läuft, aber der Luftfilter liess sich nicht einschalten. Prüfe die Steckdose in Home Assistant.":
+            "The print is running, but the air filter could not be switched on. Check the plug in Home Assistant.",
+        "⚠️ {printer}: Luftfilter geht nicht aus": "⚠️ {printer}: air filter does not switch off",
+        "Der Nachlauf ist vorbei, aber der Luftfilter liess sich nicht ausschalten. 3D-PrintDash versucht es weiter.":
+            "The run-on time is over, but the air filter could not be switched off. 3D-PrintDash keeps trying.",
+        "Für diesen Drucker ist kein Luftfilter eingerichtet": "No air filter is set up for this printer",
         "Materialien": "Materials",
         "🧵 Filament knapp": "🧵 Filament running low",
         "🔧 {printer}: Wartung fällig": "🔧 {printer}: maintenance due",

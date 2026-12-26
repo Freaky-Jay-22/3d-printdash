@@ -131,6 +131,7 @@ class MoonrakerPrinter(BasePrinter):
         if cfg.get("api_key"):
             headers["X-Api-Key"] = cfg["api_key"]
         self.http = httpx.AsyncClient(base_url=url or "http://invalid", headers=headers, timeout=10)
+        self._offline_reason = None  # why the last attempt failed (for the log)
         self.objects: list = []
         self._afc_last: list = []  # last AFC lanes while Klipper was ready
         self.extruders: list = []
@@ -269,11 +270,15 @@ class MoonrakerPrinter(BasePrinter):
                     "/printer/objects/query", json={"objects": {o: None for o in objs}}
                 )
                 self.status = res.get("status", {})
-                self.online = True
+                if not self.online:
+                    log.info("%s: connected", self.name)
+                self.online, self._offline_reason = True, None
                 await self._update_metadata()
-            except (httpx.HTTPError, PrinterError, ValueError) as exc:
-                if self.online:
-                    log.info("%s: not reachable (%s)", self.name, redact(exc))
+            except Exception as exc:  # noqa: BLE001 - whatever the printer answers (e.g. while it boots): try again
+                reason = f"{type(exc).__name__}: {redact(exc)}".rstrip(": ")
+                if self.online or reason != self._offline_reason:   # log every new reason once
+                    log.info("%s: not reachable (%s)", self.name, reason)
+                    self._offline_reason = reason
                 self.online = False
                 discovered = False
                 await asyncio.sleep(5)
@@ -439,6 +444,8 @@ class MoonrakerPrinter(BasePrinter):
                 "hum": _to_float(s.get(o, {}).get("humidity")),
                 "hum_level": None,
             } for i, o in enumerate(self.box_sensors)]
+        if self.system_key() == "cfs":
+            st["ams"] = cfs.climate(s.get("box") or {})
         if DRYER_OBJECT in s:
             st["dryer"] = dryer_view(s[DRYER_OBJECT])
         st["versions"] = self.versions

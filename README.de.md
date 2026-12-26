@@ -46,6 +46,7 @@ Klipper-Drucker, eine Tabelle oder Notizen fürs Filament und Home Assistant fü
 - **Datensicherung** und Wiederherstellung, Übernahme von einer anderen Installation
 - **Benachrichtigungen** mit Kamerabild über die Home-Assistant-App
 - **Steckdosen** aus Home Assistant schalten, mit automatischem Ausschalten nach dem Druck
+- **Luftfilter** an einer Steckdose oder als Lüfter in Home Assistant: beim Druckstart ein, nach einem Nachlauf aus
 - **Zeitraffer** (optional): ein Bild pro Schicht, ein Video in der Historie, intern oder auf einer NAS gespeichert
 - **Design**: hell oder dunkel, Akzentfarbe nach Wahl, Markenfarben pro Drucker, auch fürs Handy
 - **Räume** (optional): Drucker und Kameras nach Raum gruppieren, auf Wunsch mit Temperatur, Luftfeuchtigkeit, Luftqualität und Sensor-Batterie
@@ -103,7 +104,7 @@ Klipper-Drucker, eine Tabelle oder Notizen fürs Filament und Home Assistant fü
 | Drucker | Verbindung | Hinweise |
 |---|---|---|
 | **Bambu-Lab-Drucker** | LAN (MQTT, FTPS) | Kamera: Video-Stream bei der X1-, P2- und H2-Serie, Einzelbilder bei P1 und A1. Steuerung siehe unten. |
-| **Klipper-Drucker mit Moonraker** | HTTP-API | z. B. Voron, Sovol, Snapmaker U1, Qidi Q2, Elegoo Centauri Carbon mit COSMOS-Firmware (nicht die Original-Firmware). Mehrere Werkzeugköpfe, die Qidi Box und AFC-Fächer (z. B. Box Turtle, OpenCreator auf dem Flashforge Creator 5 Pro – experimentell) werden unterstützt. |
+| **Klipper-Drucker mit Moonraker** | HTTP-API | z. B. Voron, Sovol, Snapmaker U1, Qidi Q2, Elegoo Centauri Carbon mit COSMOS-Firmware (nicht die Original-Firmware). Mehrere Werkzeugköpfe, die Qidi Box, das Creality CFS (gerootete K1-Serie) und AFC-Fächer (z. B. Box Turtle, OpenCreator auf dem Flashforge Creator 5 Pro – experimentell) werden unterstützt. |
 | **Creality K1-Serie** | Websocket | Normale Firmware, ohne Root. Status, Temperaturen, Kamera (auch WebRTC oder über Home Assistant), Pause/Stopp, Licht und Historie. Noch kein Datei-Upload. Gerootet mit Moonraker: «Klipper» wählen. |
 | **Elegoo Centauri Carbon 2** | LAN (MQTT) oder Home Assistant | Normale Firmware im LAN-Modus oder über die Elegoo-Integration in Home Assistant. Status, Temperaturen, Kamera, CANVAS, Pause/Weiter/Stopp und Licht. Noch kein Datei-Upload. |
 
@@ -122,6 +123,7 @@ Klipper-Drucker, eine Tabelle oder Notizen fürs Filament und Home Assistant fü
 | Elegoo Centauri Carbon | COSMOS-Firmware (Klipper) | einem Nutzer |
 | Elegoo Centauri Carbon 2 | Original, LAN oder Home Assistant | einem Nutzer |
 | Creality K1C | Original, ohne Root | einem Nutzer |
+| Creality K1 Max | Klipper (gerootet, mit CFS) | einem Nutzer |
 | Flashforge Creator 5 Pro | OpenCreator-Firmware (Klipper, AFC) | einem Nutzer |
 
 Andere Modelle mit derselben Verbindung laufen meist auch. Rückmeldungen sind willkommen.
@@ -281,6 +283,7 @@ Bambu-Programmen. Das bleibt auch so.
   werden mit dem Bestand abgeglichen und bekommen im Filament-Tab einen eigenen Lagerort (Spulen, die beim
   Ausschalten darin stecken, werden dorthin verschoben). Bisher unterstützt:
   - **Qidi Box** (z. B. Qidi Q2, Firmware 01.01.03 oder neuer), inkl. Temperatur und Feuchtigkeit der Box
+  - **Creality CFS** (gerootete K1-Serie mit Moonraker): Material, Farbe, Restmenge, aktives Fach, Temperatur und Feuchtigkeit
   - **Snapmaker U1** (Filament pro Werkzeugkopf)
 
   Das System lässt sich auch von Hand wählen oder mit «Keines» ausschalten.
@@ -313,6 +316,17 @@ und ausschalten:
   («Energiezähler» in den Druckereinstellungen). Den Preis stellst du unter Einstellungen → Preise →
   «Strompreis pro kWh» ein. Verbrauch und Kosten jedes Drucks erscheinen dann in der Historie. Misst die
   Steckdose die Leistung, steht die aktuelle Wattzahl auf der Druckerkarte.
+
+### Luftfilter
+
+Ein externer Luftfilter an einer Steckdose (oder ein Lüfter) in Home Assistant kann den Drucken folgen:
+
+- Einstellungen → Drucker → Weitere Optionen → **Luftfilter**: Steckdose oder Lüfter wählen. Mehrere Drucker können sich einen Filter teilen.
+- Er geht beim Druckstart an und nach einem Nachlauf aus: nach festen Minuten, je nach Filament
+  (Minuten pro Material unter **Einstellungen → Allgemein → Luftfilter**) oder nie.
+- Der Knopf **Luftfilter** auf der Druckerkarte schaltet ihn von Hand und zeigt die Restzeit.
+- Auf Wunsch wird sein Strom zu den Druckkosten gerechnet: von der Steckdose gemessen oder aus den eingegebenen Watt.
+- Benachrichtigungen: wenn er ausgeht (optional) und wenn er sich nicht schalten lässt.
 
 ## Filament
 
@@ -493,7 +507,7 @@ Alle Grenzwerte lassen sich unter **Grenzwerte** ändern. Mehrere Räume sind m�
 
 - **Platte belegt:** Nach jedem Druck zeigt die Karte «Platte belegt – bitte räumen», bis du «Geräumt» drückst.
   Abschalten unter **Einstellungen → Allgemein**.
-- **Leeres Bett:** In der Detailansicht des Druckers unter **Farm** mit leerer Platte und eingeschaltetem Licht
+- **Leeres Bett (experimentell):** In der Detailansicht des Druckers unter **Farm** mit leerer Platte und eingeschaltetem Licht
   «Leeres Bett einlernen» drücken. Nach einem Druck prüft die Kamera dann alle 30 Sekunden, ob die Platte
   wieder leer ist, und setzt «Platte belegt» selbst zurück.
 - **Standort:** In den Einstellungen des Druckers lassen sich Regal, Ebene (von unten) und Platz (von links) eintragen.

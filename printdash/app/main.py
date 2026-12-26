@@ -283,6 +283,17 @@ async def printer_power(pid: str, body: dict):
     return {"ok": True, "power": manager.power.get(pid)}
 
 
+@app.post("/api/printers/{pid}/filter")
+async def printer_filter(pid: str, body: dict):
+    """External air filter on / off by hand."""
+    _printer(pid)
+    try:
+        await manager.filter.set(pid, bool(body.get("on")))
+    except ha.HAError as exc:
+        raise HTTPException(400, str(exc))
+    return {"ok": True, "filter": manager.filter.view(pid)}
+
+
 @app.get("/api/debug")
 async def debug_raw():
     """Raw printer data, to help when a value is missing or wrong."""
@@ -312,7 +323,8 @@ async def ha_entities():
         return {"available": False, "entities": []}
     try:
         states = await ha._request("GET", "/states")
-        return {"available": True, "entities": await ha.power_entities(states), "energy": await ha.energy_sensors(states),
+        return {"available": True, "entities": await ha.power_entities(states),
+                "filters": await ha.power_entities(states, ha.FILTER_DOMAINS), "energy": await ha.energy_sensors(states),
                 "cameras": await ha.camera_entities(states)}
     except ha.HAError as exc:
         return {"available": False, "entities": [], "error": str(exc)}
@@ -597,7 +609,7 @@ async def history_csv(printer_id: str | None = None, lang: str | None = None):
     w.writerow([t("Drucker"), t("Datei"), t("Start"), t("Ende"), t("Dauer (h)"), t("Status"),
                 t("Filament (g)"), t("Filament (m)"), t("Kosten") + (f" ({currency})" if currency else ""),
                 t("Materialien"), t("Strom (kWh)"), t("Stromkosten") + (f" ({currency})" if currency else ""),
-                t("Fehler")])
+                t("Fehler"), t("Luftfilter (kWh)"), t("Luftfilter Stromkosten") + (f" ({currency})" if currency else "")])
     fmt = lambda ts: time.strftime("%Y-%m-%d %H:%M", time.localtime(ts)) if ts else ""  # noqa: E731
     for j in reversed(jobs):
         mats = ", ".join(f"{m.get('type')} {round(m.get('g') or 0)} g" for m in j.get("materials") or [])
@@ -607,7 +619,9 @@ async def history_csv(printer_id: str | None = None, lang: str | None = None):
                     j.get("filament_m") if j.get("filament_m") is not None else "",
                     j.get("cost") if j.get("cost") is not None else "", mats,
                     j.get("energy_kwh") if j.get("energy_kwh") is not None else "",
-                    j.get("energy_cost") if j.get("energy_cost") is not None else "", j.get("error") or ""])
+                    j.get("energy_cost") if j.get("energy_cost") is not None else "", j.get("error") or "",
+                    round(j["filter_kwh"], 3) if j.get("filter_kwh") is not None else "",
+                    round(j["filter_cost"], 2) if j.get("filter_cost") is not None else ""])
     name = f"3d-printdash-history-{time.strftime('%Y-%m-%d')}.csv"
     return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": f'attachment; filename="{name}"'})

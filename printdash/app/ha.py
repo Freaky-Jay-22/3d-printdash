@@ -12,6 +12,7 @@ from .notify import ha_api
 from .i18n import t
 
 POWER_DOMAINS = ("switch", "light", "input_boolean")
+FILTER_DOMAINS = POWER_DOMAINS + ("fan",)  # air filters may also be a fan
 
 
 class HAError(Exception):
@@ -58,13 +59,13 @@ def available() -> bool:
     return ha_api()[0] is not None
 
 
-async def power_entities(states: list | None = None) -> list:
+async def power_entities(states: list | None = None, domains=POWER_DOMAINS) -> list:
     """Switch-like entities for the settings dropdown."""
     states = states if states is not None else await _request("GET", "/states")
     out = []
     for s in states:
         domain = s["entity_id"].split(".", 1)[0]
-        if domain in POWER_DOMAINS:
+        if domain in domains:
             out.append({
                 "entity_id": s["entity_id"],
                 "name": s.get("attributes", {}).get("friendly_name") or s["entity_id"],
@@ -174,9 +175,9 @@ async def get_state(entity_id: str) -> dict:
     return await _request("GET", f"/states/{entity_id}")
 
 
-async def set_power(entity_id: str, on: bool):
+async def set_power(entity_id: str, on: bool, domains=POWER_DOMAINS):
     domain = entity_id.split(".", 1)[0]
-    if domain not in POWER_DOMAINS:
+    if domain not in domains:
         raise HAError(t("{entity} ist keine schaltbare Entität", entity=entity_id))
     await _request("POST", f"/services/{domain}/turn_{'on' if on else 'off'}",
                    json={"entity_id": entity_id})
