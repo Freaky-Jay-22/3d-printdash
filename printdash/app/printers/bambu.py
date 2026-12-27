@@ -79,6 +79,7 @@ HMS_STATUS_ONLY = {
     "0C00_0300_0003_000B",  # X1: first layer inspection running
     "0500_0400_0003_0057",  # print finished, automatic air purification running
     "12FF_2000_0003_0007",  # checking the filament location of all AMS slots
+    "0500_0600_0002_0070",  # P2S, X2D: sent after every start, but not shown by the printer or Bambu Studio and not documented
 }
 HMS_STATUS_PATTERNS = [
     re.compile(r"(07|12|18)F[EF]_2000_0002_0004"),           # unloading: "Please pull the external filament from the extruder"

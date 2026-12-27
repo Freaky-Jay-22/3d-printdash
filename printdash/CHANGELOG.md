@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.4
+
+**English**
+- Fixed: P2S and X2D no longer show a false error after switching on
+
+**Deutsch**
+- Behoben: P2S und X2D zeigen nach dem Einschalten keinen falschen Fehler mehr
+
 ## 0.4.3
 
 **English**
