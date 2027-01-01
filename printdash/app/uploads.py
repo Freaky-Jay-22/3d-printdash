@@ -1,5 +1,6 @@
 """Staging area for uploaded print files and .3mf inspection (plates, filaments)."""
 import json
+import math
 import os
 import re
 import secrets
@@ -190,19 +191,57 @@ def parse_gcode_text(text: str) -> dict:
     return meta
 
 
+def gcode_needs(text: str) -> dict:
+    """Grams per filament number (1 = first tool) from the slicer comments, for the filament check."""
+    def values(key):
+        m = re.search(rf"^;\s*{key}\s*=\s*([^\n]+)", text, re.I | re.M)
+        return [v.strip().strip('"') for v in re.split(r"[;,]", m.group(1))] if m else []
+    types, colors = values("filament_type"), values("filament_colou?r")
+    m = re.search(r"^;\s*filament used \[g\]\s*=\s*([^\n]+)", text, re.I | re.M)
+    grams = _numbers(m.group(1)) if m else []
+    m = re.search(r"^;\s*total filament (?:weight|used) \[g\]\s*[:=]\s*([^\n]+)", text, re.I | re.M)
+    total = sum(_numbers(m.group(1))) if m else sum(grams)
+    if not any(grams):
+        grams = [total] if total and len(types) == 1 else []
+    return {"total_g": round(total, 2) or None, "filaments": [
+        {"id": i + 1, "type": types[i] if i < len(types) else None,
+         "color": colors[i] if i < len(colors) else None, "g": g} for i, g in enumerate(grams) if g > 0]}
+
+
+def filament_needs(path: str, filename: str, plate: int = 1) -> dict:
+    """What a print needs: {"filaments": [{id, type, color, g}], "total_g"}; g None = not in the file."""
+    if not filename.lower().endswith(".3mf"):
+        return gcode_needs(_gcode_comments(path))
+    pl = next((p for p in inspect(path, filename)["plates"] if p["index"] == plate), None) or {}
+    out = []
+    for f in pl.get("filaments", []):
+        try:
+            g = float(f.get("used_g"))   # stored as text, may be missing or empty
+            g = g if math.isfinite(g) and g >= 0 else None
+        except (TypeError, ValueError):
+            g = None
+        out.append({"id": f["id"], "type": f.get("type"), "color": f.get("color"), "g": g})
+    return {"filaments": out, "total_g": None}
+
+
+def _gcode_comments(path: str) -> str:
+    """Start and end of a .gcode file, where the slicers write their comments."""
+    with open(path, "rb") as fh:
+        head = fh.read(2_000_000)
+        fh.seek(max(0, os.path.getsize(path) - 400_000))
+        tail = fh.read()
+    return (head + b"\n" + tail).decode(errors="replace")
+
+
 def job_meta_from_gcode(path: str) -> dict:
     """Thumbnail + filament estimate from slicer comments in a .gcode file."""
     import base64
     meta = {"weight_g": None, "length_m": None, "materials": [], "thumb": None,
             "thumb_type": "image/png"}
     try:
-        with open(path, "rb") as fh:
-            head = fh.read(2_000_000)
-            fh.seek(max(0, os.path.getsize(path) - 400_000))
-            tail = fh.read()
+        text = _gcode_comments(path)
     except OSError:
         return meta
-    text = (head + b"\n" + tail).decode(errors="replace")
     thumbs = re.findall(r"; thumbnail(?:_PNG)? begin (\d+)x(\d+) \d+\n(.*?); thumbnail(?:_PNG)? end",
                         text, flags=re.S)
     if thumbs:

@@ -254,6 +254,21 @@ Object.assign(I18N.en, {
   "Mit Kamerabild, über einen notify-Dienst von Home Assistant (z. B. die Companion-App).":
     "With camera image, via a Home Assistant notify service (e.g. the companion app).",
   "Bei Fehlern und Warnungen": "On errors and warnings",
+  "Bambu Lab: Fehler und Warnungen des Druckers. Klipper: wenn Klipper stoppt oder ein Druck mit einem Fehler endet. Creality und Elegoo: Fehlercodes des Druckers.":
+    "Bambu Lab: errors and warnings of the printer. Klipper: when Klipper stops or a print ends with an error. Creality and Elegoo: error codes of the printer.",
+  "Bei Meldungen am Druckerdisplay (Klipper)": "On messages on the printer display (Klipper)",
+  "Texte, die ein Makro oder Plug-in aufs Display schreibt (M117).": "Texts that a macro or plug-in writes to the display (M117).",
+  "Nur bei diesen Wörtern": "Only with these words",
+  "leer = alle": "empty = all",
+  "Durch Komma getrennt. Leer = alle. Slicer und Makros schreiben oft auch normale Texte aufs Display.":
+    "Separated by commas. Empty = all. Slicers and macros often write normal texts to the display, too.",
+  "Creator 5 AI: Warnungen melden": "Creator 5 AI: report warnings",
+  "Für den Flashforge Creator 5 mit OpenCreator. Das Plug-in muss auf dem Drucker installiert sein.":
+    "For the Flashforge Creator 5 with OpenCreator. The plug-in must be installed on the printer.",
+  "Adresse des Plug-ins": "Address of the plug-in",
+  "Verbunden": "Connected",
+  "Leer = gleiche Adresse wie Moonraker, Port 7180. Läuft Moonraker auf einem separaten Rechner, trage hier die Adresse des Druckers ein.":
+    "Empty = same address as Moonraker, port 7180. If Moonraker runs on a separate computer, enter the address of the printer here.",
   "Wenn ein Druck fertig ist": "When a print is finished",
   "Wenn ein Druck abgebrochen wird": "When a print is cancelled",
   "Wenn ein Trockner fertig ist": "When a dryer is done",
@@ -645,6 +660,16 @@ Object.assign(I18N.en, {
   "Wartung fällig: {0}": "Maintenance due: {0}",
   "Drucker reinigen": "Clean the printer",
   "Schmieren": "Lubricate",
+  "Internen Filter wechseln": "Change the internal filter",
+  "Luftfilter wechseln": "Change the air filter",
+  "Interner Filter: an Wechsel erinnern": "Internal filter: remind me to change it",
+  "Internen Filter wechseln nach (Druckstunden)": "Change the internal filter after (print hours)",
+  "Internen Filter wechseln nach (Tage)": "Change the internal filter after (days)",
+  "0 = aus": "0 = off",
+  "An Filterwechsel erinnern": "Remind me to change the filter",
+  "Luftfilter wechseln nach (Betriebsstunden)": "Change the air filter after (running hours)",
+  "Luftfilter wechseln nach (Tage)": "Change the air filter after (days)",
+  "Je nach Filter alle 1 bis 3 Monate. Richte dich nach den Angaben des Herstellers.": "Every 1 to 3 months, depending on the filter. Follow the manufacturer's instructions.",
   "{0} / {1} h": "{0} / {1} h",
   "{0} / {1} Tage": "{0} / {1} days",
   "„{0}“ als erledigt markieren?": "Mark “{0}” as done?",
@@ -652,6 +677,27 @@ Object.assign(I18N.en, {
   "Zuletzt erledigt: {0}": "Last done: {0}",
   "Wenn eine Wartung fällig ist": "When maintenance is due",
   "Wenn Filament knapp wird": "When filament is running low",
+  "Reicht das Filament?": "Enough filament?",
+  "Der Druck braucht insgesamt {0} g.": "The print needs {0} g in total.",
+  "ca. {0}": "about {0}",
+  "braucht {0} g, Restmenge unbekannt": "needs {0} g, remaining amount unknown",
+  "braucht {0} g, noch {1} g auf der Spule": "needs {0} g, {1} g left on the spool",
+  "braucht {0} g, noch {1} g auf der Spule – es fehlen {2} g": "needs {0} g, {1} g left on the spool – {2} g missing",
+  "braucht {0} g, noch {1} g auf der Spule – danach fast leer": "needs {0} g, {1} g left on the spool – almost empty afterwards",
+  "braucht {0} g, Restmenge unbekannt, Ersatzspule in {1}": "needs {0} g, remaining amount unknown, backup spool in {1}",
+  "braucht {0} g, noch {1} g auf der Spule ({2}). Ersatzspule in {3}, Restmenge unbekannt":
+    "needs {0} g, {1} g left on the spool ({2}). Backup spool in {3}, remaining amount unknown",
+  "braucht {0} g, noch {1} g auf der Spule ({2}) und {3} g frei auf der Ersatzspule ({4}) – es fehlen {5} g":
+    "needs {0} g, {1} g left on the spool ({2}) and {3} g free on the backup spool ({4}) – {5} g missing",
+  "braucht {0} g, noch {1} g auf der Spule ({2}), reicht mit Ersatzspule ({3})":
+    "needs {0} g, {1} g left on the spool ({2}), enough with the backup spool ({3})",
+  "braucht {0} g, noch {1} g auf der Spule ({2}), reicht mit Ersatzspule ({3}) – danach fast leer":
+    "needs {0} g, {1} g left on the spool ({2}), enough with the backup spool ({3}) – almost empty afterwards",
+  "laut Filamentlager": "according to the filament storage",
+  "laut Drucker": "according to the printer",
+  "Filament vor dem Druck prüfen": "Check filament before printing",
+  "Zeigt im Druckdialog, ob das Filament auf der gewählten Spule reicht. Nur ein Hinweis, drucken kannst du immer.":
+    "Shows in the print dialog whether the chosen spool has enough filament. Only a hint, you can always print.",
   "Verbrauch nach jedem Druck vom Bestand abziehen": "Subtract usage from the inventory after each print",
   "Zieht die Gramm laut Slicer von den Spulen ab, die während des Drucks aktiv waren (bei Abbruch anteilig). Eine neue Spule wird dabei zu „angefangen“. Funktioniert nur für Spulen, die im Bestand erfasst und im Drucker erkannt sind.":
     "Subtracts the grams according to the slicer from the spools that were active during the print (proportionally if cancelled). A new spool becomes “opened”. Only works for spools that are in the inventory and detected in the printer.",

@@ -4,6 +4,7 @@
 - keeps running after the print: fixed minutes, minutes per material, or until it is switched off by hand
 - several printers may share one filter: it goes off when none of them prints and every run-on time is over
 - optional electricity: measured by the plug, otherwise the watts entered in the settings; shared filters are split
+- optional reminder to change the filter after running hours and/or days, counted once per filter (see maintenance.py)
 
 The run-on times are kept in /data/airfilter.json, so they survive a restart: {printer id: {"until": ts, "job": id}}."""
 from __future__ import annotations
@@ -14,7 +15,7 @@ import logging
 import os
 import time
 
-from . import filament, ha, history, notify
+from . import filament, ha, history, maintenance, notify
 from .config import DATA_DIR
 from .i18n import t
 
@@ -63,6 +64,9 @@ class AirFilter:
         self._last = {}        # entity -> time of the last reading while it was on
         self._wh = {}          # job id -> Wh not yet written to the history
         self._flushed = time.time()
+        self._run = {}         # entity -> running seconds not yet saved (only with a reminder)
+        self._run_saved = time.time()
+        self._run_lock = asyncio.Lock()
         self._failed = set()   # entities whose switch-off failed (log only once)
         self._warned = set()   # entities the user was already warned about
         self._sent_off = set()  # switched off by the timer, waiting until the plug really reports «off»
@@ -198,6 +202,8 @@ class AirFilter:
                 await self._switch(eid, pids)
             if time.time() - self._flushed >= FLUSH_S:
                 await self._flush()
+        if time.time() - self._run_saved >= FLUSH_S:
+            await self._save_run()
 
     async def _switch(self, eid, pids):
         now, st = time.time(), self.states[eid]
@@ -283,6 +289,75 @@ class AirFilter:
                         minutes=f"{last.get('min') or 0:g}", materials=mats))
         await self._flush()
 
+    # -- reminder to change the filter -----------------------------------------
+    def _reminders_on(self) -> dict:
+        """{entity: {printer id: (hours, days)}} of every filter in use, without printers that want no reminder.
+        From the settings and not from the running printers: those are missing for a moment while saving."""
+        out = {}
+        for cfg in self.m.cfg.get("printers", []):
+            pid = cfg.get("id")
+            eid = self.entity(pid) if pid else ""
+            if not eid:
+                continue
+            users = out.setdefault(eid, {})
+            hours, days = _num(cfg.get("filter_change_h"), 0), _num(cfg.get("filter_change_d"), 0)
+            if cfg.get("filter_remind") and (hours or days):
+                users[pid] = (hours, days)
+        return out
+
+    def _runtime_h(self, eid, rec) -> float:
+        """Running hours since the last change. The only place that knows where they come from."""
+        return (rec["seconds"] + self._run.get(eid, 0)) / 3600
+
+    async def _save_run(self):
+        """Once a minute. A failure is only logged, the time is kept for the next try."""
+        self._run_saved = time.time()
+        async with self._run_lock:
+            on = self._reminders_on()
+            self._run = {e: s for e, s in self._run.items() if on.get(e)}
+            part = dict(self._run)
+            if not part:
+                return
+            try:
+                await asyncio.to_thread(maintenance.add_filter_seconds, part)
+            except Exception as exc:  # noqa: BLE001
+                log.warning("Running time of the air filter could not be saved: %s", exc)
+                return
+            for e, s in part.items():
+                self._run[e] = self._run.get(e, 0) - s
+
+    async def reminders(self) -> list:
+        """[{"entity", "printers": [ids], "task"}] of the filters with a reminder; the lowest value of the printers counts."""
+        out = []
+        async with self._run_lock:
+            groups = self._reminders_on()
+            recs = await asyncio.to_thread(maintenance.filter_records, [e for e, u in groups.items() if u],
+                                           [e for e, u in groups.items() if not u])
+            for eid, rec in recs.items():
+                hours = min((h for h, _d in groups[eid].values() if h), default=0)
+                days = min((d for _h, d in groups[eid].values() if d), default=0)
+                run_h, run_d = self._runtime_h(eid, rec), max(0, time.time() - rec["done"]) / 86400
+                prog = max(run_h / hours if hours else 0, run_d / days if days else 0)
+                if prog < 1 and rec.get("notified"):  # interval was raised: tell again next time
+                    await asyncio.to_thread(maintenance.filter_notified, eid, False)
+                    rec["notified"] = False
+                out.append({"entity": eid, "printers": list(groups[eid]), "task": {
+                    "id": maintenance.AIRFILTER, "hours": hours, "days": days, "hours_since": round(run_h, 2),
+                    "days_since": round(run_d, 1), "progress": round(prog, 3), "due": prog >= 1,
+                    "done_at": rec["done"], "notified": bool(rec.get("notified"))}})
+        return out
+
+    async def changed(self, pid) -> list:
+        """The filter was changed: start again for all printers that share it. Returns their ids, [] = no reminder here."""
+        eid = self.entity(pid)
+        users = self._reminders_on().get(eid) or {}
+        if pid not in users:
+            return []
+        async with self._run_lock:
+            await asyncio.to_thread(maintenance.filter_done, eid)
+            self._run.pop(eid, None)
+        return list(users)
+
     # -- electricity -----------------------------------------------------------
     def _count(self, eid, pids, now, st):
         last = self._last.pop(eid, None)
@@ -291,6 +366,8 @@ class AirFilter:
         self._last[eid] = now
         if last is None or not 0 < now - last <= MAX_GAP_S:
             return
+        if self._reminders_on().get(eid):
+            self._run[eid] = self._run.get(eid, 0) + now - last
         users = {}
         for p in pids:
             if p in self.m._jobs:

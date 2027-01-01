@@ -327,6 +327,7 @@ Ein externer Luftfilter an einer Steckdose (oder ein Lüfter) in Home Assistant 
 - Der Knopf **Luftfilter** auf der Druckerkarte schaltet ihn von Hand und zeigt die Restzeit.
 - Auf Wunsch wird sein Strom zu den Druckkosten gerechnet: von der Steckdose gemessen oder aus den eingegebenen Watt.
 - Benachrichtigungen: wenn er ausgeht (optional) und wenn er sich nicht schalten lässt.
+- Auf Wunsch eine Erinnerung an den Filterwechsel, nach Betriebsstunden und/oder Tagen (ab Werk aus). Ein gemeinsamer Filter wird einmal gezählt.
 
 ## Filament
 
@@ -375,6 +376,9 @@ Jede Spule wird höchstens so oft zugeordnet, wie sie im Bestand vorhanden ist. 
   steht, wovon wie viel abgezogen wurde.
 - **Knappes Filament:** Angefangene Spulen unter einem einstellbaren Gewicht (Standard 100 g) werden als
   „knapp“ markiert, dazu kommt eine Benachrichtigung (abschaltbar).
+- **Prüfung vor dem Druck** (standardmässig an): Der Druckdialog zeigt, ob das Filament auf der gewählten
+  Spule reicht, samt automatischer Ersatzspule bei Bambu Lab, Snapmaker U1 und AFC. Nur ein Hinweis, drucken
+  kannst du immer.
 
 ### Spoolman (optional)
 
@@ -428,7 +432,7 @@ Der Timer läuft auch weiter, wenn der Browser geschlossen ist.
 Pro Drucker (Einstellungen → Drucker → „Wartung“): **Reinigen** und **Schmieren** nach Druckstunden
 und/oder Tagen (0 = aus; Vorgabe 100 h bzw. 300 h). Die Druckstunden kommen aus der Historie. Die
 Detailansicht zeigt den Fortschritt mit einem Knopf **„Erledigt“**; ist etwas fällig, erscheint ein
-Hinweis auf der Karte und eine Benachrichtigung.
+Hinweis auf der Karte und eine Benachrichtigung. Für den Filter im Drucker lässt sich die gleiche Erinnerung einschalten.
 
 ## Historie, Statistik und CSV
 
@@ -535,7 +539,7 @@ Unter **Einstellungen → Benachrichtigungen** einen notify-Dienst von Home Assi
 Companion-App auf dem Handy) und mit **„Speichern & Test senden“** prüfen. Das Kamerabild wird mitgeschickt.
 
 Auswählbar: Fehler und Warnungen, Druck fertig, abgebrochen, pausiert, Trockner fertig, Filament knapp,
-Wartung fällig.
+Wartung fällig, Meldungen am Druckerdisplay (Klipper).
 
 ## Sprache und Währung
 

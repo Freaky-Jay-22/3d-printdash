@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.4.5
+
+**English**
+- New: filament check – the print dialog shows whether the chosen spool has enough filament (can be switched off)
+- New: optional reminder to change the air filter, by running hours or days. Also available for the filter inside the printer
+- New: messages from the printer display as notification (Klipper, optional)
+- Fixed: unsaved settings were lost when switching apps, and "Set password" now opens the right place
+
+**Deutsch**
+- Neu: Filament-Check – der Druckdialog zeigt, ob das Filament auf der gewählten Spule reicht (abschaltbar)
+- Neu: Erinnerung an den Filterwechsel nach Betriebsstunden oder Tagen (freiwillig), auch für den Filter im Drucker
+- Neu: Meldungen vom Druckerdisplay als Benachrichtigung (Klipper, optional)
+- Behoben: Nicht gespeicherte Einstellungen gingen beim App-Wechsel verloren, und «Passwort setzen» öffnet jetzt die richtige Stelle
+
 ## 0.4.4
 
 **English**

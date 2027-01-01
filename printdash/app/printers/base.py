@@ -63,6 +63,11 @@ class BasePrinter:
         self._cmd_message = text
         self._cmd_message_at = time.time()
 
+    def backup_slots(self) -> dict:
+        """Automatic backup spools, only as reported by the printer and only while switched on:
+        {slot: [slots that take over when it runs out]}, all as text. Used by the filament check."""
+        return {}
+
     # -- actions ---------------------------------------------------------
     async def command(self, action: str):
         """action: pause | resume | stop | light_on | light_off"""

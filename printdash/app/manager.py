@@ -6,7 +6,7 @@ import time
 from urllib.parse import urlsplit
 
 from . import config as config_store
-from . import airfilter, bedcheck, costs, filament, ha, history, i18n, maintenance, notify, plate, rooms, spoolman, system, timelapse
+from . import airfilter, bedcheck, c5ai, costs, filament, ha, history, i18n, maintenance, notify, plate, rooms, spoolman, system, timelapse
 from .i18n import t
 from .camera import CameraHub, clean_orient
 from .printers import ACTIVE_STATES, PrinterError, create
@@ -17,6 +17,9 @@ END_STATUS = {"finished": "finished", "failed": "failed", "cancelled": "cancelle
               "error": "failed", "idle": "unknown"}
 NOTIFY_HMS = ("fatal", "serious", "common")
 GHOST_JOB_S = 120  # active phases without a file up to this long are not saved as prints
+DISPLAY_REPEAT_S = 600   # the same text on the printer display is reported again after this time at the earliest
+DISPLAY_MAX = 200
+C5AI_PAUSE_S = 120       # Creator 5 AI also writes its warning to the display: no second message for this long
 META_STATES = ("preparing", "printing", "paused", "finished", "failed", "cancelled")
 
 
@@ -53,6 +56,9 @@ class Manager:
         self._bed_hits: dict[str, int] = {}  # matching «empty bed» checks in a row
         self._jobs = {}
         self._hms_seen = {}
+        self._display = {}       # printer id -> {text, sent{text without numbers: time}}; kept when printers are reloaded
+        self.c5ai_at = {}        # printer id -> time of the last Creator 5 AI message
+        self.c5ai = c5ai.Watcher(self)  # optional third-party plug-in on a Creator 5
         self._first = set()
         self._task = None
         self._power_task = None
@@ -90,10 +96,12 @@ class Manager:
         self._dryer_task = asyncio.create_task(self._dryer_loop())
         self._spoolman_task = asyncio.create_task(self._spoolman_loop())
         self._bed_task = asyncio.create_task(self._bed_loop())
+        self._c5ai_task = asyncio.create_task(self.c5ai.loop())
 
     async def shutdown(self):
         for task in (self._task, self._power_task, getattr(self, "_dryer_task", None),
-                     getattr(self, "_spoolman_task", None), getattr(self, "_bed_task", None)):
+                     getattr(self, "_spoolman_task", None), getattr(self, "_bed_task", None),
+                     getattr(self, "_c5ai_task", None)):
             if task:
                 task.cancel()
         await self._teardown()
@@ -564,6 +572,10 @@ class Manager:
         pid, state = printer.id, cur["state"]
         prev = self._prev.get(pid)
         self._prev[pid] = cur
+        try:
+            self._check_display(printer, cur)
+        except Exception:  # noqa: BLE001
+            log.exception("%s: display message", printer.name)
 
         if pid in self._first:
             self._first.discard(pid)
@@ -644,6 +656,37 @@ class Manager:
         if ncfg.get("on_pause") and state == "paused" and prev_state == "printing":
             asyncio.create_task(self._notify(
                 printer, t("⏸️ {printer}: pausiert", printer=printer.name), self._describe(cur, t("Druck wurde pausiert."))))
+
+    # -- text on the printer display (Klipper) -------------------------------
+    def _check_display(self, printer, cur):
+        """Optional message when a macro or plug-in writes to the display (M117). The text is always remembered, so an
+        old one is never reported after a start, a reconnect or when the setting is switched on."""
+        if "display_message" not in cur:
+            return
+        pid, text = printer.id, c5ai.clean(cur["display_message"], 2000)
+        seen = self._display.get(pid)
+        if seen is None:
+            self._display[pid] = {"text": text, "sent": {}}
+            return
+        if text == seen["text"]:
+            return
+        seen["text"] = text
+        ncfg = self.cfg.get("notify", {})
+        if not text or not ncfg.get("on_display_message"):
+            return
+        words = [w.strip().casefold() for w in str(ncfg.get("display_words") or "").split(",") if w.strip()]
+        if words and not any(w in text.casefold() for w in words):
+            return
+        now, key = time.time(), " ".join(re.sub(r"\d+(?:[.,]\d+)*", "", text).casefold().split())
+        seen["sent"] = {k: at for k, at in seen["sent"].items() if 0 <= now - at < DISPLAY_REPEAT_S}
+        if key in seen["sent"]:
+            return
+        seen["sent"][key] = now
+        if 0 <= now - self.c5ai_at.get(pid, 0) < C5AI_PAUSE_S:
+            return   # only this way round: a display text never holds back a warning of the plug-in
+        asyncio.create_task(self._notify(
+            printer, t("💬 {printer}: Meldung am Display", printer=printer.name),
+            self._describe(cur, c5ai.clean(text, DISPLAY_MAX))))
 
     # -- «plate busy» after a print ----------------------------------------
     def plate_check(self) -> bool:
@@ -943,17 +986,26 @@ class Manager:
                 "materials": [{"type": k, "g": round(v, 1)} for k, v in mats.items()]}
 
     # -- maintenance reminders ------------------------------------------------
-    MAINT_NAMES = {"clean": "Drucker reinigen", "lube": "Schmieren"}
+    MAINT_NAMES = {"clean": "Drucker reinigen", "lube": "Schmieren", "filter": "Internen Filter wechseln"}
 
     async def refresh_maintenance(self):
         self._maint_at = time.time()
-        self.maint = await asyncio.to_thread(maintenance.status, self.cfg.get("printers", []))
+        maint = await asyncio.to_thread(maintenance.status, self.cfg.get("printers", []))
+        filters = []
+        try:
+            filters = await self.filter.reminders()
+        except Exception:  # noqa: BLE001
+            log.exception("Air filter reminder")
+        for f in filters:
+            for pid in f["printers"]:
+                maint.setdefault(pid, []).append(f["task"])
+        self.maint = maint
         if not (self.cfg.get("notify") or {}).get("on_maintenance", True):
             return
         for pid, tasks in self.maint.items():
             printer = self.printers.get(pid)
             for task in tasks:
-                if task["due"] and not task["notified"] and printer:
+                if task["due"] and not task["notified"] and printer and task["id"] != maintenance.AIRFILTER:
                     await asyncio.to_thread(maintenance.mark_notified, pid, task["id"])
                     task["notified"] = True
                     asyncio.create_task(notify.send(
@@ -961,6 +1013,24 @@ class Manager:
                         t("{task} ist fällig ({hours} Druckstunden bzw. {days} Tage seit dem letzten Mal).",
                           task=t(self.MAINT_NAMES.get(task["id"], task["id"])),
                           hours=round(task["hours_since"]), days=round(task["days_since"]))))
+        for f in filters:  # one message per filter, not per printer
+            task = f["task"]
+            if not task["due"] or task["notified"]:
+                continue
+            try:
+                if not await asyncio.to_thread(maintenance.filter_notified, f["entity"]):
+                    continue
+            except OSError as exc:
+                log.warning("Air filter reminder could not be saved: %s", exc)
+                continue
+            task["notified"] = True
+            names = ", ".join(self._pcfg(p).get("name") or p for p in f["printers"])
+            hours = task["hours_since"]
+            asyncio.create_task(notify.send(
+                self.cfg, t("🔧 {printer}: Wartung fällig", printer=names),
+                t("{task} ist fällig ({hours} Betriebsstunden bzw. {days} Tage seit dem letzten Mal).",
+                  task=t("Luftfilter wechseln"), hours=round(hours) if hours >= 10 else f"{hours:g}",
+                  days=round(task["days_since"]))))
 
     # -- filament usage ------------------------------------------------------
     SPOOL_CACHE_S = 15

@@ -72,6 +72,12 @@ def _parse_color(value, argb=False, rgb=False):
 
 
 
+def _color_distance(a: str, b: str) -> float:
+    """Distance of two RRGGBB colours, weighted by brightness (Rec. 601) like the Snapmaker U1 compares them."""
+    return sum((w * (int(a[i:i + 2], 16) - int(b[i:i + 2], 16))) ** 2
+               for w, i in ((0.299, 0), (0.587, 2), (0.114, 4)))
+
+
 def remaining_time(estimated: float | None, duration: float, progress: float) -> int | None:
     """Time left in seconds. The slicer estimate is good early on, the real speed (time so far / progress) gets better
     towards the end, so the two are mixed by progress. Long prints often run longer than the slicer said: then the
@@ -381,6 +387,8 @@ class MoonrakerPrinter(BasePrinter):
         if not self.online:
             return st
         s = self.status
+        text = (s.get("display_status") or {}).get("message")   # M117: macros, plug-ins, slicers
+        st["display_message"] = (text.strip() or None) if isinstance(text, str) else None
         wh = s.get("webhooks", {})
         ps = s.get("print_stats", {})
 
@@ -531,6 +539,59 @@ class MoonrakerPrinter(BasePrinter):
                 "active": bool(name) and name == active_extruder,
                 "remain": None,
             })
+        return out
+
+    def backup_slots(self) -> dict:
+        key = self.system_key()
+        if key == "snapmaker":
+            return self._snapmaker_backup(self.status)
+        if key == "afc":
+            # every lane names the lane that takes over ("runout_lane")
+            slots = {f["lane"]: f["slot"] for f in self._filaments(self.status, None)}
+            out = {}
+            for k, v in self.status.items():
+                if k.startswith(AFC_LANE_PREFIXES) and isinstance(v, dict):
+                    lane, other = str(v.get("name")), str(v.get("runout_lane") or "").strip()
+                    if lane in slots and other in slots and other != lane:
+                        out[slots[lane]] = [slots[other]]
+            return out
+        return {}
+
+    def _snapmaker_backup(self, s: dict) -> dict:
+        """Snapmaker U1, auto refill: the first other tool with the same nozzle, vendor, type, sub type and
+        colour takes over; if other colours are allowed and none is equal, the most similar one."""
+        ptc = s.get("print_task_config") or {}
+        if ptc.get("auto_replenish_filament") is not True:
+            return {}
+
+        def at(key, i):
+            arr = ptc.get(key)
+            return arr[i] if isinstance(arr, list) and i < len(arr) else None
+
+        def tool(i):
+            """What has to be equal, None = cannot be a backup and has none."""
+            vendor, ftype = (str(at(k, i) or "").strip() for k in ("filament_vendor", "filament_type"))
+            head = s.get("extruder" if i == 0 else f"extruder{i}") or {}
+            if at("filament_exist", i) is not True or not head.get("nozzle_diameter") \
+                    or "" in (vendor, ftype) or "NONE" in (vendor.upper(), ftype.upper()):
+                return None
+            return vendor, ftype, at("filament_sub_type", i), head["nozzle_diameter"], head.get("nozzle_volume_type")
+
+        def first_color(i):
+            colors = (at("filament_color_multi", i) or {}).get("colors") or [""]
+            return colors[0] if re.fullmatch(r"[0-9a-fA-F]{6}", str(colors[0])) else None
+
+        tools = [tool(i) for i in range(len(self.extruders))]
+        out = {}
+        for i, own in enumerate(tools):
+            if not own or not first_color(i):
+                continue
+            same = [j for j, other in enumerate(tools) if j != i and other == own and first_color(j)]
+            best = next((j for j in same if at("filament_color_multi", j) == at("filament_color_multi", i)), None)
+            if best is None and same and ptc.get("replenish_ignore_color") is True:
+                best = min(same, key=lambda j: _color_distance(first_color(j), first_color(i)))
+            if best is not None:
+                out[f"T{i}"] = [f"T{best}"]
         return out
 
     def _afc_filaments(self, s: dict) -> list:

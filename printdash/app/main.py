@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 
 from . import config as config_store
-from . import auth, backup, bedcheck, costs, filament, ha, ha_api, history, i18n, maintenance, notify, plate, spoolman, timelapse, uploads
+from . import auth, backup, bedcheck, c5ai, costs, filament, filament_check, ha, ha_api, history, i18n, maintenance, notify, plate, spoolman, timelapse, uploads
 from .camera import clean_orient
 from .i18n import t
 from .manager import Manager
@@ -400,6 +400,34 @@ async def send_print(pid: str, body: dict):
     except Exception:  # noqa: BLE001
         pass
     return {"ok": True, "message": message}
+
+
+@app.post("/api/printers/{pid}/filament_check")
+async def check_filament(pid: str, body: dict):
+    """Print dialog: does the chosen spool have enough filament? Same choices as for /print."""
+    printer = _printer(pid)
+    if not filament_check.enabled(manager.cfg):
+        return {"enabled": False, "rows": [], "total_g": None}
+    found = uploads.find(body.get("token", ""))
+    if not found:
+        raise HTTPException(404, t("Datei nicht mehr vorhanden, bitte erneut hochladen"))
+    path, name = found
+    needs = await asyncio.to_thread(uploads.filament_needs, path, name, int(body.get("plate") or 1))
+    # all printers together, so the spools are assigned exactly like in the filament tab
+    data, loaded = await asyncio.to_thread(filament.load), _loaded()
+    reserved = {k: sum(x["qty"] for x in v) for k, v in filament.in_dryer(data).items()}
+    filament.match(data, loaded, reserved)
+    slots = next((p["filaments"] for p in loaded if p["printer_id"] == pid), [])
+    ams_map = body.get("ams_map")
+    system = printer.system_key() if hasattr(printer, "system_key") else None
+    try:
+        backups = printer.backup_slots()
+    except Exception as exc:  # noqa: BLE001 - whatever the printer reports: check without backup spools
+        logging.getLogger("printdash").warning("%s: backup spools not readable (%s)", printer.name, type(exc).__name__)
+        backups = {}
+    return {"enabled": True, **filament_check.check(
+        needs, slots, data["items"], printer.type, system, "3mf" if name.lower().endswith(".3mf") else "gcode",
+        bool(body.get("use_ams")), ams_map if isinstance(ams_map, dict) else {}, backups)}
 
 
 @app.post("/api/printers/{pid}/locate")
@@ -973,11 +1001,18 @@ async def put_config(body: dict, request: Request):
 @app.post("/api/maintenance/{pid}/{task_id}/done")
 async def maintenance_done(pid: str, task_id: str):
     _printer(pid)
-    if task_id not in [t_[0] for t_ in maintenance.TASKS]:
+    pids = [pid]
+    if task_id == maintenance.AIRFILTER:  # external filter: counts for every printer that shares it
+        pids = await manager.filter.changed(pid)
+        if not pids:
+            raise HTTPException(404)
+    elif task_id in [t_[0] for t_ in maintenance.TASKS]:
+        await asyncio.to_thread(maintenance.mark_done, pid, task_id)
+    else:
         raise HTTPException(404)
-    await asyncio.to_thread(maintenance.mark_done, pid, task_id)
     await manager.refresh_maintenance()
-    return {"ok": True, "maintenance": manager.maint.get(pid, [])}
+    return {"ok": True, "maintenance": manager.maint.get(pid, []),
+            "printers": {p: manager.maint.get(p, []) for p in pids}}
 
 
 # -- backup / restore / import --------------------------------------------------------
@@ -1038,6 +1073,16 @@ async def probe(body: dict):
             cam["snapshot_url"] = config_store.mask_ip(cam.get("snapshot_url"))
     result["cameras"] = [config_store.mask_ip(c) for c in result.get("cameras") or []]
     return result
+
+
+@app.post("/api/probe/c5ai")
+async def probe_c5ai(body: dict):
+    keys = ("url", "c5ai_url")
+    old = next((p for p in manager.cfg["printers"] if p.get("id") and p.get("id") == body.get("id")), None)
+    new = {k: str(body.get(k) or "") for k in keys}
+    if old:  # the browser only knows the shortened IP (192.xx.xx.xx)
+        new = config_store.unmask({"printers": [{"id": old["id"], **new}]}, {"printers": [old]})["printers"][0]
+    return await c5ai.probe(new)
 
 
 @app.get("/api/notify/services")

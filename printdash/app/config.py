@@ -10,8 +10,8 @@ DATA_DIR = os.environ.get("PRINTDASH_DATA") or "/data"
 CONFIG_PATH = os.path.join(DATA_DIR, "config.json")
 
 SECRET_FIELDS = {"access_code", "api_key", "password"}
-URL_FIELDS = {"url", "camera_url"}          # may contain user:password@
-IP_FIELDS = {"host", "url", "camera_url"}   # only the first part of an IP address is shown
+URL_FIELDS = {"url", "camera_url", "c5ai_url"}         # may contain user:password@
+IP_FIELDS = {"host", "url", "camera_url", "c5ai_url"}  # only the first part of an IP address is shown
 PARTIAL_FIELDS = {"serial"}                 # only the first characters are shown
 MASK = "********"
 
@@ -32,6 +32,9 @@ DEFAULT_CONFIG = {
         "on_maintenance": True,
         "on_filter_off": False,
         "on_filter_error": True,
+        # text on the display of a Klipper printer (M117), only with one of these words ("" = every text)
+        "on_display_message": False,
+        "display_words": "warn, error, fail, runout, jam",
         "with_snapshot": True,
         "ha_service": "",
     },
@@ -39,10 +42,11 @@ DEFAULT_CONFIG = {
     # mirror / rotate per camera id: {"mode": "manual", "rotate": 0|90|180|270, "flip_h", "flip_v"};
     # no entry = automatic (the printer's own webcam settings, e.g. from Moonraker)
     "camera_orient": {},
+    # check_before_print: the print dialog shows whether the chosen spools have enough filament
     # deduct_usage: subtract the filament of each print from the loaded spool (optional)
     # source: "own" inventory, "spoolman" (only shown, from Spoolman) or "sync" (kept equal with Spoolman)
     # spoolman_prices: "spoolman" = prices per material come from Spoolman, "own" = set here
-    "filament": {"deduct_usage": False, "low_warn_g": 100, "source": "own", "spoolman_url": "",
+    "filament": {"check_before_print": True, "deduct_usage": False, "low_warn_g": 100, "source": "own", "spoolman_url": "",
                  "spoolman_skip_klipper": False, "spoolman_prices": "spoolman"},
     "costs": {
         "currency": "",  # "" = automatic (browser region)

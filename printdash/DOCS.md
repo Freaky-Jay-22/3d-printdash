@@ -262,6 +262,7 @@ An external air filter on a plug (or a fan) in Home Assistant can follow your pr
 - The button **Air filter** on the printer card switches it by hand and shows the remaining time.
 - Optionally its electricity is added to the print cost: measured by the plug, or from the watts you enter.
 - Notifications: when it goes off (optional) and when it cannot be switched.
+- Optional reminder to change the filter, after running hours and/or days (off by default). A shared filter is counted once.
 
 ### Filament
 
@@ -308,6 +309,9 @@ with **"Add"**.
   subtracted from which spool.
 - **Low stock:** opened spools below a set weight (default 100 g) are marked "low" and you get a
   notification (can be switched off).
+- **Check before printing** (on by default): the print dialog shows whether the chosen spool has enough
+  filament, including the automatic backup spool of Bambu Lab, Snapmaker U1 and AFC. Only a hint, you can
+  always print.
 
 #### Spoolman (optional)
 
@@ -359,7 +363,7 @@ running even when the browser is closed.
 Per printer (Settings → Printers → "Maintenance"): **cleaning** and **lubrication** after a number of print
 hours and/or days (0 = off; default 100 h / 300 h). The print hours come from the history. The detail view
 shows the progress with a **"Done"** button; when a task is due, the card shows a hint and you get a
-notification.
+notification. For the filter inside the printer you can switch on the same reminder.
 
 ### History, statistics and CSV
 
@@ -464,7 +468,10 @@ Under **Settings → Notifications**, choose a Home Assistant notify service (e.
 phone) and check it with **"Save & send test"**. The camera image is attached.
 
 Available: errors and warnings, print finished, cancelled, paused, dryer done, filament running low,
-maintenance due.
+maintenance due, messages on the printer display (Klipper).
+
+Experimental: warnings of the third-party plug-in "Creator 5 AI" (Flashforge Creator 5) can be reported as well,
+switched on for the printer under "More options", without any warranty.
 
 ### Language and currency
 
@@ -709,6 +716,7 @@ Ein externer Luftfilter an einer Steckdose (oder ein Lüfter) in Home Assistant 
 - Der Knopf **Luftfilter** auf der Druckerkarte schaltet ihn von Hand und zeigt die Restzeit.
 - Auf Wunsch wird sein Strom zu den Druckkosten gerechnet: von der Steckdose gemessen oder aus den eingegebenen Watt.
 - Benachrichtigungen: wenn er ausgeht (optional) und wenn er sich nicht schalten lässt.
+- Auf Wunsch eine Erinnerung an den Filterwechsel, nach Betriebsstunden und/oder Tagen (ab Werk aus). Ein gemeinsamer Filter wird einmal gezählt.
 
 ### Filament
 
@@ -757,6 +765,9 @@ Jede Spule wird höchstens so oft zugeordnet, wie sie im Bestand vorhanden ist. 
   steht, wovon wie viel abgezogen wurde.
 - **Knappes Filament:** Angefangene Spulen unter einem einstellbaren Gewicht (Standard 100 g) werden als
   „knapp“ markiert, dazu kommt eine Benachrichtigung (abschaltbar).
+- **Prüfung vor dem Druck** (standardmässig an): Der Druckdialog zeigt, ob das Filament auf der gewählten
+  Spule reicht, samt automatischer Ersatzspule bei Bambu Lab, Snapmaker U1 und AFC. Nur ein Hinweis, drucken
+  kannst du immer.
 
 #### Spoolman (optional)
 
@@ -810,7 +821,7 @@ Der Timer läuft auch weiter, wenn der Browser geschlossen ist.
 Pro Drucker (Einstellungen → Drucker → „Wartung“): **Reinigen** und **Schmieren** nach Druckstunden
 und/oder Tagen (0 = aus; Vorgabe 100 h bzw. 300 h). Die Druckstunden kommen aus der Historie. Die
 Detailansicht zeigt den Fortschritt mit einem Knopf **„Erledigt“**; ist etwas fällig, erscheint ein
-Hinweis auf der Karte und eine Benachrichtigung.
+Hinweis auf der Karte und eine Benachrichtigung. Für den Filter im Drucker lässt sich die gleiche Erinnerung einschalten.
 
 ### Historie, Statistik und CSV
 
@@ -917,7 +928,10 @@ Unter **Einstellungen → Benachrichtigungen** einen notify-Dienst von Home Assi
 Companion-App auf dem Handy) und mit **„Speichern & Test senden“** prüfen. Das Kamerabild wird mitgeschickt.
 
 Auswählbar: Fehler und Warnungen, Druck fertig, abgebrochen, pausiert, Trockner fertig, Filament knapp,
-Wartung fällig.
+Wartung fällig, Meldungen am Druckerdisplay (Klipper).
+
+Experimentell: Auch Warnungen des fremden Plug-ins «Creator 5 AI» (Flashforge Creator 5) lassen sich melden,
+einschaltbar beim Drucker unter «Weitere Optionen», ohne Garantie.
 
 ### Sprache und Währung
 

@@ -65,6 +65,16 @@ MESSAGES = {
         "⚠️ {printer}: Fehler": "⚠️ {printer}: error",
         "⚠️ {printer}: Warnung": "⚠️ {printer}: warning",
         "⏸️ {printer}: pausiert": "⏸️ {printer}: paused",
+        "💬 {printer}: Meldung am Display": "💬 {printer}: display message",
+        # Creator 5 AI (third-party plug-in)
+        "⚠️ {printer}: Möglicher Fehldruck": "⚠️ {printer}: possible print failure",
+        "Creator 5 AI hat eine Warnung gemeldet.": "Creator 5 AI reported a warning.",
+        "Die Adresse ist ungültig": "The address is not valid",
+        "Das Plug-in antwortet mit Fehler {code}": "The plug-in answers with error {code}",
+        "Keine Antwort innert {sec} Sekunden": "No answer within {sec} seconds",
+        "Unter dieser Adresse antwortet nichts. Ist das Plug-in installiert und der Drucker an?":
+            "Nothing answers at this address. Is the plug-in installed and the printer on?",
+        "Die Antwort kommt nicht von Creator 5 AI": "The answer does not come from Creator 5 AI",
         "✅ {printer}: fertig": "✅ {printer}: finished",
         "⏹️ {printer}: abgebrochen": "⏹️ {printer}: cancelled",
         "❌ {printer}: fehlgeschlagen": "❌ {printer}: failed",
@@ -135,6 +145,10 @@ MESSAGES = {
         "🔧 {printer}: Wartung fällig": "🔧 {printer}: maintenance due",
         "{task} ist fällig ({hours} Druckstunden bzw. {days} Tage seit dem letzten Mal).":
             "{task} is due ({hours} print hours or {days} days since the last time).",
+        "{task} ist fällig ({hours} Betriebsstunden bzw. {days} Tage seit dem letzten Mal).":
+            "{task} is due ({hours} running hours or {days} days since the last time).",
+        "Internen Filter wechseln": "Change the internal filter",
+        "Luftfilter wechseln": "Change the air filter",
         "Drucker reinigen": "Clean the printer",
         "Schmieren": "Lubricate",
         "{spool}: noch {left} g ({printer}, Slot {slot})": "{spool}: {left} g left ({printer}, slot {slot})",

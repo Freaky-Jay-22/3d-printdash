@@ -80,7 +80,7 @@ const tempLabel = (key) => TEMP_LABEL[key] || key;
 // thermometer symbol; fill = temperature relative to a typical maximum, accent colour while heating
 const TEMP_MAX = { bed: 120, chamber: 60 };
 const tempIcon = (key, cur = null, active = false) => sym("thermo", { level: cur == null ? null : cur / (TEMP_MAX[key] || 300), active });
-const MAINT_NAME = { clean: "Drucker reinigen", lube: "Schmieren" };
+const MAINT_NAME = { clean: "Drucker reinigen", lube: "Schmieren", filter: "Internen Filter wechseln", airfilter: "Luftfilter wechseln" };
 const maintName = (id) => t(MAINT_NAME[id] || id);
 
 function fmtDuration(s) {
@@ -504,6 +504,8 @@ document.addEventListener("visibilitychange", () => {
     detachCameras();
   } else if (detail) {
     const id = detail.id; closeDetail(); openDetail(id);
+  } else if (currentView === "settings") {
+    resumeSettings();
   } else {
     showView(currentView);
   }
@@ -581,7 +583,7 @@ function renderPasswordBanner() {
   b.hidden = !show;
   if (show && !b.childElementCount) {
     b.append(el("span", {}, sym("warning", { state: "warn" }), " ", t("Direkter Zugriff ohne Passwort: Jedes Gerät in deinem Netzwerk kann Drucker steuern und Kameras sehen.")),
-      el("button", { class: "btn mini", onclick: () => showView("settings") }, t("Passwort setzen")));
+      el("button", { class: "btn mini", onclick: openPasswordSetting }, t("Passwort setzen")));
   }
 }
 
@@ -1370,6 +1372,38 @@ async function reprintJob(j) {
   }
 }
 
+// whole grams, small amounts never as 0
+const gramsUp = (g) => (g > 0 && g < 1 ? 1 : Math.round(g));
+
+function backupText(r, b, need, left, from) {
+  const slots = b.slots.map(slotName).join(", ");
+  if (r.level === "unknown") return t("braucht {0} g, Restmenge unbekannt, Ersatzspule in {1}", need, slots);
+  if (b.free_g == null) return t("braucht {0} g, noch {1} g auf der Spule ({2}). Ersatzspule in {3}, Restmenge unbekannt", need, left, from, slots);
+  if (r.level === "short") {
+    const free = b.source === "printer" ? t("ca. {0}", Math.round(b.free_g)) : Math.round(b.free_g);
+    return t("braucht {0} g, noch {1} g auf der Spule ({2}) und {3} g frei auf der Ersatzspule ({4}) – es fehlen {5} g",
+      need, left, from, free, slots, Math.ceil(-r.after_g));
+  }
+  return t(r.level === "low" ? "braucht {0} g, noch {1} g auf der Spule ({2}), reicht mit Ersatzspule ({3}) – danach fast leer"
+    : "braucht {0} g, noch {1} g auf der Spule ({2}), reicht mit Ersatzspule ({3})", need, left, from, slots);
+}
+
+function filamentCheckRow(r) {
+  const need = gramsUp(r.need_g);
+  const left = r.source === "printer" ? t("ca. {0}", Math.round(r.left_g)) : Math.round(r.left_g ?? 0);
+  const from = r.source === "stock" ? t("laut Filamentlager") : r.source === "printer" ? t("laut Drucker") : "";
+  const b = r.backup;  // automatic backup spool of the printer
+  const text = b ? backupText(r, b, need, left, from)
+    : r.level === "unknown" ? t("braucht {0} g, Restmenge unbekannt", need)
+      : r.level === "short" ? t("braucht {0} g, noch {1} g auf der Spule – es fehlen {2} g", need, left, Math.ceil(-r.after_g))
+        : r.level === "low" ? t("braucht {0} g, noch {1} g auf der Spule – danach fast leer", need, left)
+          : t("braucht {0} g, noch {1} g auf der Spule", need, left);
+  const cls = { short: "alert", low: "alert warn" }[r.level] || "note";
+  return el("div", { class: cls, "data-level": r.level },
+    el("b", {}, `${r.filaments.map((f) => `${f.id}: ${f.type || "?"}`).join(" + ")} (${slotName(r.slot)})`),
+    ` ${text}${from && !b ? ` (${from})` : ""}`);
+}
+
 function showPrintOptions(p, info, content, dlg) {
   content.innerHTML = "";
   content.append(el("div", {}, el("strong", {}, info.name), el("span", { class: "note" }, `  ${(info.size / 1048576).toFixed(1)} MB`)));
@@ -1394,6 +1428,7 @@ function showPrintOptions(p, info, content, dlg) {
           $$(".plate", plates).forEach((n) => n.classList.remove("active"));
           node.classList.add("active");
           renderMapping();
+          refreshCheck();
         });
         plates.append(node);
       }
@@ -1416,7 +1451,7 @@ function showPrintOptions(p, info, content, dlg) {
       let def = slots.find((s) => s.slot === f.id && s.type === f.type) || slots.find((s) => s.type === f.type && s.color?.toLowerCase() === f.color?.slice(0, 7).toLowerCase()) || slots.find((s) => s.type === f.type) || slots[f.id - 1];
       const sel = el("select", {}, slots.map((s) => el("option", { value: s.slot === "Ext" ? "ext" : s.slot, selected: def === s }, `${s.slot === "Ext" ? t("Extern") : t("Slot ") + s.slot}: ${s.type || t("leer")}`)));
       opts.ams_map[f.id] = sel.value;
-      sel.addEventListener("change", () => { opts.ams_map[f.id] = sel.value; });
+      sel.addEventListener("change", () => { opts.ams_map[f.id] = sel.value; refreshCheck(); });
       mappingBox.append(el("div", { class: "map-row" },
         el("span", { class: "swatch", style: `background:${f.color || "transparent"}` }),
         el("span", {}, `${f.id}: ${f.type || "?"}${f.used_g ? ` (${Math.round(f.used_g)} g)` : ""}`), sym("arrowRight"), sel));
@@ -1429,13 +1464,32 @@ function showPrintOptions(p, info, content, dlg) {
   if (p.type === "bambu" && info.kind === "3mf") {
     const check = (label, key) => {
       const cb = el("input", { type: "checkbox", checked: opts[key] });
-      cb.addEventListener("change", () => { opts[key] = cb.checked; if (key === "use_ams") renderMapping(); });
+      cb.addEventListener("change", () => { opts[key] = cb.checked; if (key === "use_ams") { renderMapping(); refreshCheck(); } });
       return el("label", { class: "check" }, cb, label);
     };
     content.append(el("div", { class: "fields" },
       hasAms ? check(t("AMS verwenden"), "use_ams") : null, check(t("Bett nivellieren"), "bed_leveling"), check(t("Zeitraffer"), "timelapse")));
     renderMapping();
   }
+
+  // filament check: only a hint, calculated by the backend for the current choice (see filament_check.py)
+  const checkBox = el("div", { class: "mapping filament-check", hidden: true });
+  content.append(checkBox);
+  let checkRun = 0;
+  async function refreshCheck() {
+    const run = ++checkRun;
+    let res = null;
+    try {
+      res = await api(`api/printers/${p.id}/filament_check`, { method: "POST",
+        json: { token: info.token, plate: opts.plate, use_ams: opts.use_ams, ams_map: opts.ams_map } });
+    } catch { /* no hint, printing still works */ }
+    if (run !== checkRun) return;  // the choice was changed in the meantime
+    const lines = (res?.rows || []).map(filamentCheckRow);
+    if (res?.total_g) lines.push(el("div", { class: "note" }, t("Der Druck braucht insgesamt {0} g.", gramsUp(res.total_g))));
+    checkBox.replaceChildren(...(lines.length ? [el("div", { class: "note" }, t("Reicht das Filament?")), ...lines] : []));
+    checkBox.hidden = !lines.length;
+  }
+  if (!info.error) refreshCheck();
 
   if (ACTIVE.includes(p.state)) content.append(el("div", { class: "alert warn" }, t("{0} druckt gerade. Du kannst die Datei nur hochladen.", p.name)));
   if (p.control === "monitor") content.append(el("div", { class: "note" }, t("Nur Überwachung eingestellt: Die Datei wird auf den Drucker geladen. Starten kannst du sie in Bambu Studio oder der Bambu Handy App.")));
@@ -1653,7 +1707,18 @@ let draft = null;
 let haServices = null;
 let haEntities = { available: false, entities: [], energy: [], cameras: [] };
 
-async function loadSettings() {
+let settingsLoading = null;   // promise while the settings are being loaded
+const settingsLoaded = () => !!draft && $("#settings").childElementCount > 0;
+function loadSettings() {
+  const run = fetchSettings().finally(() => { if (settingsLoading === run) settingsLoading = null; });
+  return (settingsLoading = run);
+}
+/* back in the app: open settings stay as they are (unsaved input), only a failed first load is tried again */
+async function resumeSettings() {
+  await settingsLoading;
+  if (currentView === "settings" && !settingsLoaded()) showView("settings");
+}
+async function fetchSettings() {
   try {
     draft = await api("api/config");
     if (haServices === null) haServices = await api("api/notify/services").catch(() => ({ available: false, services: [] }));
@@ -1783,8 +1848,12 @@ function renderSettings() {
   const n = draft.notify;
   const nSec = el("div", { class: "settings-section" }, el("h3", {}, t("Benachrichtigungen")),
     el("p", { class: "hint" }, t("Mit Kamerabild, über einen notify-Dienst von Home Assistant (z. B. die Companion-App).")));
+  const wordsField = field(t("Nur bei diesen Wörtern"), n, "display_words", { wide: true, placeholder: t("leer = alle"),
+    hint: t("Durch Komma getrennt. Leer = alle. Slicer und Makros schreiben oft auch normale Texte aufs Display.") });
+  wordsField.hidden = !n.on_display_message;
   nSec.append(el("div", { class: "fields" },
-    field(t("Bei Fehlern und Warnungen"), n, "on_error", { type: "checkbox" }),
+    field(t("Bei Fehlern und Warnungen"), n, "on_error", { type: "checkbox",
+      hint: t("Bambu Lab: Fehler und Warnungen des Druckers. Klipper: wenn Klipper stoppt oder ein Druck mit einem Fehler endet. Creality und Elegoo: Fehlercodes des Druckers.") }),
     field(t("Wenn ein Druck fertig ist"), n, "on_finish", { type: "checkbox" }),
     field(t("Wenn ein Druck abgebrochen wird"), n, "on_cancel", { type: "checkbox" }),
     field(t("Wenn ein Trockner fertig ist"), n, "on_dryer", { type: "checkbox" }),
@@ -1793,7 +1862,10 @@ function renderSettings() {
     field(t("Wenn der Luftfilter nach dem Nachlauf ausgeht"), n, "on_filter_off", { type: "checkbox" }),
     field(t("Wenn sich der Luftfilter nicht schalten lässt"), n, "on_filter_error", { type: "checkbox" }),
     field(t("Wenn ein Druck pausiert"), n, "on_pause", { type: "checkbox" }),
-    field(t("Kamerabild anhängen"), n, "with_snapshot", { type: "checkbox" })));
+    field(t("Kamerabild anhängen"), n, "with_snapshot", { type: "checkbox" }),
+    field(t("Bei Meldungen am Druckerdisplay (Klipper)"), n, "on_display_message", { type: "checkbox", hint: t("Texte, die ein Makro oder Plug-in aufs Display schreibt (M117)."),
+      onchange: () => { wordsField.hidden = !n.on_display_message; } }),
+    wordsField));
   const haFields = el("div", { class: "fields", style: "margin-top:12px" });
   if (haServices?.available) {
     const opts = [["", t("– aus –")], ...haServices.services.map((s) => [s, `notify.${s}`])];
@@ -1813,9 +1885,11 @@ function renderSettings() {
 
   /* general */
   root.append(priceSection());
+  const pwField = field(t("Passwort für direkten Zugriff"), draft.ui, "password", { type: "password", placeholder: t("leer = kein Passwort"), hint: t("Mind. 6 Zeichen. Gilt für den direkten Zugriff über http://<ip>:<port> – dort erscheint dann eine Anmeldeseite (30 Tage angemeldet bleiben). Über die HA-Seitenleiste schützt bereits der HA-Login.") });
+  pwField.id = "password-field";
   const g = el("div", { class: "settings-section" }, el("h3", {}, t("Allgemein")),
     el("div", { class: "fields" },
-      field(t("Passwort für direkten Zugriff"), draft.ui, "password", { type: "password", placeholder: t("leer = kein Passwort"), hint: t("Mind. 6 Zeichen. Gilt für den direkten Zugriff über http://<ip>:<port> – dort erscheint dann eine Anmeldeseite (30 Tage angemeldet bleiben). Über die HA-Seitenleiste schützt bereits der HA-Login.") }),
+      pwField,
       field("Sprache / Language", draft.ui, "language", { options: [["", t("Automatisch (Browsersprache)")],
         ...Object.entries(LANGUAGES)], hint: t("Gilt auch für Benachrichtigungen.") }),
       field(t("Systemauslastung unten in der Übersicht anzeigen"), draft.ui, "show_system", { type: "checkbox",
@@ -1853,6 +1927,18 @@ function renderSettings() {
     el("button", { class: "btn primary", onclick: () => saveSettings(true) }, t("Speichern")),
     el("span", { class: "note" }, t("Beim Speichern werden alle Verbindungen neu aufgebaut."))));
   showSettingsTab(settingsTab);
+}
+
+/* button in the warning bar: straight to the password field; open settings are not loaded again (unsaved input) */
+async function openPasswordSetting() {
+  if (currentView !== "settings" || !(settingsLoading || settingsLoaded())) showView("settings");
+  showSettingsTab("general");
+  await settingsLoading;
+  const input = $("#password-field input");
+  if (!input || currentView !== "settings" || settingsTab !== "general") return;   // not loaded, or the user went on
+  for (let d = input.closest("details"); d; d = d.parentElement.closest("details")) d.open = true;
+  input.focus({ preventScroll: true });
+  input.scrollIntoView({ block: "center" });
 }
 
 function showSettingsTab(tab) {
@@ -2005,6 +2091,7 @@ function backupSection() {
 
 function filamentSettings() {
   const f = draft.filament = draft.filament || { deduct_usage: false, low_warn_g: 100 };
+  f.check_before_print = f.check_before_print !== false;  // older settings without the value: on
   f.source = f.source || "own";
   f.spoolman_prices = f.spoolman_prices || "spoolman";
   const box = el("div", { class: "pgroup" });
@@ -2030,6 +2117,8 @@ function filamentSettings() {
             + (f.source === "sync" ? " " + t("Filamente in Spoolman ohne Preis bekommen deinen Preis.") : "") }) : null,
       f.source === "sync" ? field(t("Verbrauch von Klipper-Druckern nicht an Spoolman melden"), f, "spoolman_skip_klipper", { type: "checkbox",
         hint: t("Einschalten, wenn Moonraker selbst schon an Spoolman meldet – sonst wird doppelt abgezogen.") }) : null,
+      field(t("Filament vor dem Druck prüfen"), f, "check_before_print", { type: "checkbox",
+        hint: t("Zeigt im Druckdialog, ob das Filament auf der gewählten Spule reicht. Nur ein Hinweis, drucken kannst du immer.") }),
       f.source === "spoolman" ? null : field(t("Verbrauch nach jedem Druck vom Bestand abziehen"), f, "deduct_usage", { type: "checkbox",
         hint: t("Zieht die Gramm laut Slicer von den Spulen ab, die während des Drucks aktiv waren (bei Abbruch anteilig). Eine neue Spule wird dabei zu „angefangen“. Funktioniert nur für Spulen, die im Bestand erfasst und im Drucker erkannt sind.") }),
       field(t("Als knapp markieren unter (g)"), f, "low_warn_g", { type: "number", placeholder: "100",
@@ -2553,7 +2642,7 @@ function printerItem(p) {
     return d;
   };
   // maintenance intervals (print hours / days, 0 = off)
-  for (const [k, v] of [["maint_clean_h", 100], ["maint_clean_d", 0], ["maint_lube_h", 300], ["maint_lube_d", 0]]) {
+  for (const [k, v] of [["maint_clean_h", 100], ["maint_clean_d", 0], ["maint_lube_h", 300], ["maint_lube_d", 0], ["maint_filter_h", 0], ["maint_filter_d", 0]]) {
     if (p[k] === undefined || p[k] === null || p[k] === "") p[k] = v;
   }
   const maintFields = () => [
@@ -2620,7 +2709,28 @@ function printerItem(p) {
       field(t("Nach Druckende ausschalten (Min.)"), p, "auto_off_minutes", { type: "number", placeholder: t("0 = nie"), hint: t("Erst wenn Düse und Bett unter 50 °C sind") }),
     ].filter(Boolean);
   };
-  const maintGroup = () => group(t("Wartung"), maintFields(), t("Erinnerung nach Druckstunden und/oder Tagen seit dem letzten „Erledigt“. 0 = aus."));
+  // reminder to change a filter (inside the printer or external): off by default, suggests 300 h / 90 days when switched on
+  const suggestChange = (h, d) => { if (!(p[h] > 0 || p[d] > 0)) { p[h] = 300; p[d] = 90; } };
+  const changeHint = () => t("Je nach Filter alle 1 bis 3 Monate. Richte dich nach den Angaben des Herstellers.");
+  const innerFilterFields = () => {
+    const box = el("div", { class: "fields", style: "margin-top:12px" });
+    const state = { on: p.maint_filter_h > 0 || p.maint_filter_d > 0 };
+    const draw = () => box.replaceChildren(
+      field(t("Interner Filter: an Wechsel erinnern"), state, "on", { type: "checkbox", hint: changeHint(), onchange: () => {
+        if (state.on) suggestChange("maint_filter_h", "maint_filter_d");
+        else p.maint_filter_h = p.maint_filter_d = 0;
+        draw();
+      } }),
+      ...(state.on ? [field(t("Internen Filter wechseln nach (Druckstunden)"), p, "maint_filter_h", { type: "number" }),
+        field(t("Internen Filter wechseln nach (Tage)"), p, "maint_filter_d", { type: "number" })] : []));
+    draw();
+    return box;
+  };
+  const maintGroup = () => {
+    const g = group(t("Wartung"), maintFields(), t("Erinnerung nach Druckstunden und/oder Tagen seit dem letzten „Erledigt“. 0 = aus."));
+    g.append(innerFilterFields());
+    return g;
+  };
   const powerGroup = () => group(t("Steckdose und Strom"), powerFields());
   const filterGroup = () => {
     const box = el("div", { class: "fields" });
@@ -2644,6 +2754,12 @@ function printerItem(p) {
           field(t("Strom des Filters zu den Druckkosten rechnen"), p, "filter_energy", { type: "checkbox", onchange: draw }));
         if (p.filter_energy) kids.push(field(t("Leistung des Filters (W)"), p, "filter_watts", { type: "number", placeholder: "0",
           hint: t("Nur nötig, wenn die Steckdose den Strom nicht misst.") }));
+        kids.push(field(t("An Filterwechsel erinnern"), p, "filter_remind", { type: "checkbox", hint: changeHint(), onchange: () => {
+          if (p.filter_remind) suggestChange("filter_change_h", "filter_change_d");
+          draw();
+        } }));
+        if (p.filter_remind) kids.push(field(t("Luftfilter wechseln nach (Betriebsstunden)"), p, "filter_change_h", { type: "number", hint: t("0 = aus") }),
+          field(t("Luftfilter wechseln nach (Tage)"), p, "filter_change_d", { type: "number", hint: t("0 = aus") }));
       }
       box.replaceChildren(...kids);
     };
@@ -2652,6 +2768,27 @@ function printerItem(p) {
       el("p", { class: "note" }, t("Externer Luftfilter an einer Steckdose in Home Assistant. Mehrere Drucker können sich einen Filter teilen: Er geht erst aus, wenn alle fertig sind.")), box);
   };
   const timelapseGroup = () => group(t("Zeitraffer"), timelapseFields());
+  // third-party plug-in on a Flashforge Creator 5 (Klipper only): 3D-PrintDash only reads whether it warns
+  const c5aiGroup = () => {
+    const g = el("div", { class: "pgroup" });
+    const draw = () => {
+      g.replaceChildren(el("div", { class: "fields" },
+        field(t("Creator 5 AI: Warnungen melden"), p, "c5ai_enabled", { type: "checkbox", onchange: draw,
+          hint: t("Für den Flashforge Creator 5 mit OpenCreator. Das Plug-in muss auf dem Drucker installiert sein.") }),
+        p.c5ai_enabled ? field(t("Adresse des Plug-ins"), p, "c5ai_url", { wide: true, placeholder: "http://192.168.1.41:7180",
+          hint: t("Leer = gleiche Adresse wie Moonraker, Port 7180. Läuft Moonraker auf einem separaten Rechner, trage hier die Adresse des Druckers ein.") }) : ""));
+      if (!p.c5ai_enabled) return;
+      const res = el("span", { class: "probe-result", role: "status" });
+      g.append(el("div", { class: "row-btns" }, el("button", { class: "btn", onclick: async () => {
+        res.className = "probe-result"; res.textContent = t("Teste …");
+        const r = await api("api/probe/c5ai", { method: "POST", json: { id: p.id, url: p.url, c5ai_url: p.c5ai_url } }).catch((e) => ({ ok: false, error: e.message }));
+        res.className = `probe-result ${r.ok ? "ok" : "bad"}`;
+        res.textContent = r.ok ? t("Verbunden") : r.error;
+      } }, t("Verbindung testen")), res));
+    };
+    draw();
+    return g;
+  };
   if (p.type === "bambu") {
     item.append(
       group(t("Verbindung"), [
@@ -2725,7 +2862,7 @@ function printerItem(p) {
         group(t("Licht und Kammer"), [lightField, chamberField,
           field(t("Licht an: eigener G-Code"), p, "light_on_gcode", { placeholder: t("optional, z. B. LIGHT_ON") }),
           field(t("Licht aus: eigener G-Code"), p, "light_off_gcode", { placeholder: t("optional") })]),
-        powerGroup(), filterGroup(), timelapseGroup(), maintGroup()));
+        powerGroup(), filterGroup(), timelapseGroup(), maintGroup(), c5aiGroup()));
     conn.append(el("div", { class: "row-btns" },
       el("button", { class: "btn", onclick: async () => {
         result.className = "probe-result"; result.textContent = t("Teste …");
@@ -2790,7 +2927,8 @@ function webUrlField(p, auto) {
 async function saveSettings(notifyUser) {
   try {
     draft = await api("api/config", { method: "PUT", json: draft });
-    if (notifyUser) { toast(t("Gespeichert"), "ok"); renderSettings(); }
+    if (notifyUser) toast(t("Gespeichert"), "ok");
+    renderSettings();   // the fields belong to the new draft
     lastState = await api("api/state");
     syncLanguage(lastState.language);
     themePreview = false;
@@ -3024,12 +3162,12 @@ function renderDetail() {
   const dueNames = tasks.filter((m) => m.due).map((m) => maintName(m.id));
   d.maintSum.textContent = dueNames.length ? t("fällig: {0}", dueNames.join(", ")) : t("alles in Ordnung");
   d.maintSum.className = dueNames.length ? "note warn" : "note";
-  const mkey = JSON.stringify(tasks.map((m) => [m.id, m.progress, m.due]));
+  const mkey = JSON.stringify(tasks.map((m) => [m.id, m.progress, m.due, m.hours, m.days, m.done_at]));
   if (d.maintKey !== mkey) {
     d.maintKey = mkey;
     d.maint.replaceChildren(...tasks.map((m) => {
       const parts = [];
-      if (m.hours) parts.push(t("{0} / {1} h", Math.round(m.hours_since), m.hours));
+      if (m.hours) parts.push(t("{0} / {1} h", m.hours < 1 ? m.hours_since : Math.round(m.hours_since), m.hours));
       if (m.days) parts.push(t("{0} / {1} Tage", Math.floor(m.days_since), m.days));
       return el("div", { class: `maint${m.due ? " due" : ""}` },
         el("div", { class: "maint-head" }, el("b", {}, maintName(m.id)), el("span", { class: "note" }, parts.join(" · ")),
@@ -3038,7 +3176,8 @@ function renderDetail() {
             if (!(await uiConfirm(t("„{0}“ als erledigt markieren?", maintName(m.id))))) return;
             try {
               const r = await api(`api/maintenance/${p.id}/${m.id}/done`, { method: "POST" });
-              lastState.printers.find((x) => x.id === p.id).maintenance = r.maintenance;
+              // a shared air filter is done for all its printers
+              for (const x of lastState.printers) if (r.printers[x.id]) x.maintenance = r.printers[x.id];
               toast(t("Gespeichert"), "ok"); renderDetail();
             } catch (e) { toast(e.message, "bad"); }
           } }, t("Erledigt"))),

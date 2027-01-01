@@ -134,6 +134,15 @@ def _uid(value) -> str | None:
     return v.upper() if v and set(v) - {"0"} else None
 
 
+def _backup_on(p: dict) -> bool:
+    """AMS filament backup switched on? Newer firmware: bit 18 of "cfg" (hex text), before: bit 10 of
+    "home_flag". Not reported = off."""
+    cfg, flag = p.get("cfg"), p.get("home_flag")
+    if isinstance(cfg, str) and re.fullmatch(r"(0[xX])?[0-9a-fA-F]+", cfg.strip()):
+        return bool(int(cfg.strip(), 16) >> 18 & 1)
+    return isinstance(flag, int) and bool(flag >> 10 & 1)
+
+
 # model from the first three characters of the serial number
 MODEL_BY_PREFIX = {
     "00M": "X1C", "00W": "X1", "03W": "X1E",
@@ -227,6 +236,8 @@ class BambuPrinter(BasePrinter):
         self._pushall_task = None
         self.versions: dict = {}
         self.preview_debug: dict = {}
+        self._nozzle_backup: list | None = None   # "filam_bak" of the extruder, None = not reported
+        self._two_nozzles = False
 
     # -- lifecycle -------------------------------------------------------
     async def start(self):
@@ -274,6 +285,8 @@ class BambuPrinter(BasePrinter):
             self.set_cmd_message(t("Verbindung abgelehnt ({reason}). Zugangscode prüfen.", reason=reason_code))
             return
         log.info("%s: connected", self.name)
+        with self._lock:
+            self._nozzle_backup, self._two_nozzles = None, False
         self.connected = True
         client.subscribe(f"device/{self.serial}/report")
         self._publish({"pushing": {"command": "pushall"}})
@@ -317,6 +330,7 @@ class BambuPrinter(BasePrinter):
                         command=command, reason=reason))
                 if section == "print":
                     _deep_merge(self.raw, part)
+                    self._note_backup(part)
 
     def _publish(self, payload: dict):
         if not self._client:
@@ -451,6 +465,42 @@ class BambuPrinter(BasePrinter):
         if isinstance(value, (int, float)) and value > 0:
             return value, None
         return None, None
+
+    def _note_backup(self, part: dict):
+        """Newer firmware reports "filam_bak" with the extruder. Kept apart from self.raw: a partial message
+        replaces the whole extruder list and may leave it out."""
+        device = part.get("device")
+        extruder = device.get("extruder") if isinstance(device, dict) else None
+        nozzles = extruder.get("info") if isinstance(extruder, dict) else None
+        if not isinstance(nozzles, list):
+            return
+        if len(nozzles) > 1:
+            self._two_nozzles = True
+        elif nozzles and isinstance(nozzles[0], dict) and isinstance(nozzles[0].get("filam_bak"), list):
+            self._nozzle_backup = nozzles[0]["filam_bak"]
+
+    def backup_slots(self) -> dict:
+        """AMS filament backup: "filam_bak" is a list of bit masks, the trays of one mask replace each other
+        (bit 0 = slot 1). It comes with the extruder, on older firmware at the top level. Printers with two
+        nozzles and the newer "RefillInfo" are not supported."""
+        with self._lock:
+            p = json.loads(json.dumps(self.raw))
+            masks = self._nozzle_backup
+            two_nozzles = self._two_nozzles
+        if masks is None:
+            masks = p.get("filam_bak")
+        if two_nozzles or "RefillInfo" in p or not isinstance(masks, list) or not _backup_on(p):
+            return {}
+        out = {}
+        for mask in masks:
+            if not isinstance(mask, int) or mask <= 0:
+                continue
+            # bits from 16 on belong to other units (AMS HT), their slots are not known here
+            group = [str(bit + 1) for bit in range(16) if mask >> bit & 1]
+            for slot in group:
+                known = out.setdefault(slot, [])
+                known += [s for s in group if s != slot and s not in known]
+        return {slot: others for slot, others in out.items() if others}
 
     def raw_status(self) -> dict:
         with self._lock:
